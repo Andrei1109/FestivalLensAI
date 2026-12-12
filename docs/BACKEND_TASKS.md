@@ -352,3 +352,4 @@ Verification for this update: 74 unit tests, 50 integration tests and 105 pgTAP 
 - **REVIEW** · Beach Please este singurul festival public din staging. Celelalte patru sunt arhivate, nu șterse fizic.
 - **REVIEW** · Pe 4533cf2 au trecut build, lint, typecheck, format, 75 teste unitare, 53 de integrare, 117 pgTAP și 15 E2E. Validarea pe dispozitive fizice rămâne deschisă.
 - **REVIEW** · Home pe /, reluare selfie și upload, feedback pentru semnal slab. Fără contracte noi. Precizia pe publicul real nu a fost certificată.
+- **REVIEW** · 236c79a verificat cu 261 de teste automate, loginul separat și cache-ul validate pe domeniul public. Măsurarea preciziei recunoașterii pe date reale și testul de teren rămân deschise.
