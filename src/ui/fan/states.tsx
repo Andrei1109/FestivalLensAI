@@ -66,3 +66,25 @@ export function isOffline(error: unknown) {
     error instanceof TypeError || (typeof navigator !== "undefined" && !navigator.onLine && Boolean(error))
   );
 }
+
+/** A0 · Loading (237:15842): yellow screen with the framed wordmark. */
+export function FanLoading() {
+  return (
+    <div className="fan">
+      <div className="fan-screen fan-screen-yellow fan-loading" aria-busy="true">
+        <main id="content">
+          <div className="fan-wordmark">
+            <img className="fan-wordmark-logo" src="/ui/wordmark.svg" alt="FestivalLens AI" />
+            <img className="tl" src="/ui/wordmark-corner-tl.svg" alt="" />
+            <img className="tr" src="/ui/wordmark-corner-tr.svg" alt="" />
+            <img className="bl" src="/ui/wordmark-corner-bl.svg" alt="" />
+            <img className="br" src="/ui/wordmark-corner-br.svg" alt="" />
+          </div>
+          <p className="fan-loading-line" role="status">
+            Find yourself in the crowd.
+          </p>
+        </main>
+      </div>
+    </div>
+  );
+}

@@ -2568,3 +2568,66 @@
   opacity: 0.45;
   cursor: not-allowed;
 }
+
+/* A0 · Loading (237:15842) */
+.fan-loading main {
+  align-items: center;
+  padding-top: 300px;
+}
+.fan-wordmark {
+  position: relative;
+  flex: none;
+  width: 320px;
+  height: 173.21px;
+}
+.fan-wordmark img {
+  position: absolute;
+  width: 47.93px;
+  height: 47.93px;
+}
+.fan-wordmark .fan-wordmark-logo {
+  top: 29.12px;
+  left: 26.14px;
+  width: 267.71px;
+  height: 123.1px;
+}
+.fan-wordmark .tl {
+  top: 0;
+  left: 0;
+}
+.fan-wordmark .tr {
+  top: 0;
+  right: 0;
+}
+.fan-wordmark .bl {
+  bottom: 0;
+  left: 0;
+}
+.fan-wordmark .br {
+  right: 0;
+  bottom: 0;
+}
+.fan-loading-line {
+  margin-top: 50.8px;
+  font: 800 18px/22px var(--fan-heading);
+}
+
+/* B6b · No rewards yet (249:4348) */
+.fan .fan-eyebrow-top {
+  margin-top: 50px;
+}
+.fan-empty {
+  display: grid;
+  gap: 10px;
+  margin: 168px auto 0;
+  width: 318px;
+  text-align: center;
+}
+.fan-empty h2 {
+  font: 800 28px/34px var(--fan-heading);
+}
+.fan-empty p {
+  color: #4a4a4a;
+  font: 400 15px/18px var(--fan-text);
+  text-wrap: balance;
+}

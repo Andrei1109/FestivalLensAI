@@ -443,11 +443,29 @@ function Selfie({
 function Retry({ base, search, frame }: { base: string; search: SearchState; frame: string | null }) {
   const router = useRouter();
   const reason = search.check.data?.failureReason ?? "";
-  const badge = reason.includes("INCONSISTENT")
-    ? "Not the same face"
-    : reason.includes("INVALID")
-      ? "No clear face"
-      : "Too blurry";
+  const again = () => {
+    search.forget();
+    router.push(`${base}/find-photos/selfie`);
+  };
+  if (reason === "INVALID_SELFIE")
+    return (
+      <FanError
+        base={base}
+        back={base}
+        tape="TRY THAT AGAIN"
+        title="We can’t see your face"
+        text="Move to better light and take off sunglasses or hats."
+        tip="Hold the phone at eye level."
+      >
+        <button type="button" className="fan-button primary" onClick={again}>
+          Scan again
+        </button>
+        <Link className="fan-button secondary" href={`${base}/gallery`}>
+          Browse the gallery
+        </Link>
+      </FanError>
+    );
+  const badge = reason.includes("INCONSISTENT") ? "Not the same face" : "Too blurry";
   const tips = ["Face the light", "Take off sunglasses", "Only you in the frame"];
   return (
     <TitledScreen
@@ -477,14 +495,7 @@ function Retry({ base, search, frame }: { base: string; search: SearchState; fra
         </ul>
       </div>
       <div className="fan-actions">
-        <button
-          type="button"
-          className="fan-button primary"
-          onClick={() => {
-            search.forget();
-            router.push(`${base}/find-photos/selfie`);
-          }}
-        >
+        <button type="button" className="fan-button primary" onClick={again}>
           Take another selfie
         </button>
       </div>

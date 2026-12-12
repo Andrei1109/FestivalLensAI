@@ -11,7 +11,7 @@ import { useSession } from "../session";
 import type { Tokens } from "../session";
 import { BackButton, BackLink, Header } from "./kit";
 import { FanScreen } from "./screens";
-import { FanError } from "./states";
+import { FanError, FanLoading } from "./states";
 
 /**
  * Artist flow from Figma "Section 1": Ar1 Invite (249:2452), Ar2 Create account (249:2581),
@@ -467,7 +467,7 @@ export function FanArtist({ sections }: { sections: string[] }) {
   const artistId = requested && artistIds.includes(requested) ? requested : artistIds[0];
   const here = `/artist${sections.length ? `/${sections.join("/")}` : ""}${requested ? `?artist=${requested}` : ""}`;
 
-  if (!ready) return <FanScreen>{null}</FanScreen>;
+  if (!ready) return <FanLoading />;
   if (!identity) return <LoggedOut next={here} />;
   if (account.data && artistIds.length === 0) return <NotArtist />;
   if (performances.error || account.error)
@@ -484,7 +484,7 @@ export function FanArtist({ sections }: { sections: string[] }) {
         </button>
       </FanError>
     );
-  if (!performances.data || !artistId) return <FanScreen>{null}</FanScreen>;
+  if (!performances.data || !artistId) return <FanLoading />;
 
   const shows = performances.data.filter((show) => show.artistId === artistId);
   if (tab === "favorites") return <ArtistShare artistId={artistId} shows={shows} />;
@@ -794,7 +794,7 @@ function ArtistShare({ artistId, shows }: { artistId: string; shows: Performance
     }
   }
 
-  if (favorites.isPending) return <FanScreen>{null}</FanScreen>;
+  if (favorites.isPending) return <FanLoading />;
   if (items.length === 0)
     return (
       <ArtistScreen tape="SHARE YOUR SHOW" left={<BackLink href={back} />} title="No favorites yet">

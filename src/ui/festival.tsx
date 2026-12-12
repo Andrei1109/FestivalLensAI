@@ -1,17 +1,16 @@
 "use client";
-import Image from "next/image";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { date, Feedback, Frame, Masthead, Status } from "./base";
-import { cursor, mutation, request } from "./http";
-import type { PageData } from "./http";
+import { Feedback, Status } from "./base";
+import { mutation, request } from "./http";
 import { useSession } from "./session";
 import { FanHome, FanMenu } from "./fan/screens";
 import { FanChallenges, FanGallery, FanPhoto, FanRewards } from "./fan/browse";
 import { FanFindPhotos } from "./fan/discover";
 import { FanUpload } from "./fan/upload";
 import { FanChallenge } from "./fan/challenge";
+import { FanError, FanLoading } from "./fan/states";
 
 interface Festival {
   id: string;
@@ -173,140 +172,6 @@ export function PhotoGrid({
   );
 }
 
-function MyPhotos({ festivalId, slug }: { festivalId: string; slug: string }) {
-  const participant = useParticipant(festivalId);
-  const [page, setPage] = useState<string | null>(null);
-  const [error, setError] = useState<unknown>(null);
-  const photos = useQuery({
-    queryKey: ["my-photos", festivalId, participant.principal, page],
-    queryFn: () => participant.call<PageData<Photo>>(cursor(`/festivals/${festivalId}/photos/mine`, page)),
-    enabled: Boolean(participant.principal),
-    refetchInterval: (query) =>
-      query.state.data?.items.some((photo) =>
-        ["QUEUED", "PROCESSING", "AWAITING_UPLOAD"].includes(photo.processingStatus),
-      )
-        ? 2000
-        : query.state.data?.items.some((photo) => photo.moderationStatus === "PENDING_REVIEW")
-          ? 12000
-          : false,
-  });
-  return (
-    <>
-      <Masthead>Pozele mele</Masthead>
-      <Feedback error={photos.error ?? error} />
-      {participant.principal && photos.isPending && <Feedback>Se încarcă pozele…</Feedback>}
-      {!photos.data?.items.length && !photos.isFetching && (
-        <Feedback>Nu ai fotografii în această sesiune.</Feedback>
-      )}
-      <PhotoGrid
-        items={photos.data?.items ?? []}
-        action={(photo) => (
-          <Link className="link" href={`/f/${slug}/photos/${photo.photoId}`}>
-            Detalii fotografie
-          </Link>
-        )}
-        download={async (id) => {
-          const output = await participant.call<{ url: string }>(
-            `/festivals/${festivalId}/photos/${id}/download`,
-            mutation("POST"),
-          );
-          location.assign(output.url);
-        }}
-      />
-      <div className="section actions">
-        {page && (
-          <button
-            className="button outline"
-            onClick={() => {
-              setPage(null);
-            }}
-          >
-            Prima pagină
-          </button>
-        )}
-        {photos.data?.nextCursor && (
-          <button
-            className="button outline"
-            onClick={() => {
-              setPage(photos.data.nextCursor ?? null);
-            }}
-          >
-            Pagina următoare
-          </button>
-        )}
-        {participant.principal && (
-          <button className="button outline" onClick={() => void photos.refetch()}>
-            Actualizează
-          </button>
-        )}
-        {participant.guest && (
-          <button
-            className="button outline"
-            onClick={() => {
-              if (confirm("Închizi sesiunea de vizitator?")) void participant.end().catch(setError);
-            }}
-          >
-            Încheie sesiunea de vizitator
-          </button>
-        )}
-      </div>
-    </>
-  );
-}
-
-function PhotoDetail({ festivalId, photoId }: { festivalId: string; photoId: string }) {
-  const participant = useParticipant(festivalId);
-  const detail = useQuery({
-    queryKey: ["photo-detail", festivalId, participant.principal, photoId],
-    queryFn: () =>
-      participant.call<Photo & { checks: { type: string; outcome: string; reasonCode: string | null }[] }>(
-        `/festivals/${festivalId}/photos/${encodeURIComponent(photoId)}/status`,
-      ),
-    enabled: Boolean(participant.principal),
-    refetchInterval: (query) =>
-      query.state.data?.moderationStatus === "PENDING_REVIEW"
-        ? 12000
-        : query.state.data && ["QUEUED", "PROCESSING"].includes(query.state.data.processingStatus)
-          ? 2000
-          : false,
-  });
-  return (
-    <>
-      <Masthead>Starea fotografiei</Masthead>
-      <Feedback error={detail.error}>
-        {!participant.principal
-          ? "Deschide această fotografie din sesiunea în care ai încărcat-o."
-          : detail.isPending
-            ? "Se încarcă…"
-            : null}
-      </Feedback>
-      {detail.data && (
-        <>
-          <PhotoGrid
-            items={[detail.data]}
-            download={async (id) => {
-              const output = await participant.call<{ url: string }>(
-                `/festivals/${festivalId}/photos/${id}/download`,
-                mutation("POST"),
-              );
-              location.assign(output.url);
-            }}
-          />
-          <div className="rows section">
-            {detail.data.checks.map((check) => (
-              <div className="row" key={check.type}>
-                <span>{check.type.replaceAll("_", " ")}</span>
-                <Status value={check.outcome} />
-                <span>{check.reasonCode?.replaceAll("_", " ")}</span>
-              </div>
-            ))}
-          </div>
-        </>
-      )}
-    </>
-  );
-}
-
 export function FestivalScreen({
   slug,
   section,
@@ -321,22 +186,30 @@ export function FestivalScreen({
     queryFn: () => request<Festival>(`/public/festivals/${encodeURIComponent(slug)}`),
   });
   if (!query.data)
-    return (
-      <Frame variant="festival">
-        <Feedback error={query.error}>{query.isPending ? "Se încarcă festivalul…" : null}</Feedback>
-        <Link href="/">Înapoi la intrarea festivalului</Link>
-      </Frame>
+    return query.isPending ? (
+      <FanLoading />
+    ) : (
+      <FanError
+        base="/"
+        back="/"
+        tape="NOT FOUND"
+        title="This festival is not here"
+        text="Check the link or scan the festival QR code again."
+      >
+        <Link className="fan-button primary" href="/">
+          Back
+        </Link>
+      </FanError>
     );
   const f = query.data;
   const href = `/f/${f.slug}`;
   const current = section[0] ?? "home";
-  if (current === "home") return <FanHome base={href} festivalId={f.id} />;
   if (current === "menu") return <FanMenu base={href} />;
-  if (current === "gallery")
+  if (current === "gallery" || current === "photos")
     return section[1] ? (
-      <FanPhoto base={href} festivalId={f.id} photoId={section[1]} />
+      <FanPhoto base={href} festivalId={f.id} photoId={section[1]} tape={f.name} />
     ) : (
-      <FanGallery base={href} festivalId={f.id} />
+      <FanGallery base={href} festivalId={f.id} tape={f.name} />
     );
   if (current === "rewards") return <FanRewards base={href} />;
   if (current === "challenges" && !section[1]) return <FanChallenges base={href} slug={f.slug} />;
@@ -361,81 +234,5 @@ export function FestivalScreen({
         step={section[1]}
       />
     );
-  const tabs = [
-    ["home", "Festival", href],
-    ["upload", "Încarcă", `${href}/upload`],
-    ["photos", "Pozele mele", `${href}/photos`],
-    ["challenges", "Provocări", `${href}/challenges`],
-    ["find-photos", "Selfie · Găsește poze", `${href}/find-photos`],
-  ];
-  return (
-    <Frame variant="festival">
-      <nav className="tabs" aria-label="Festival">
-        {tabs.map(([id, label, target]) => (
-          <Link key={id} href={target ?? href} aria-current={current === id ? "page" : undefined}>
-            {label}
-          </Link>
-        ))}
-      </nav>
-      {current === "home" && (
-        <>
-          <section className="event-hero">
-            <div className="event-art">
-              <Image
-                src="/festival/stage.jpg"
-                alt="Scenă de festival ilustrativă"
-                fill
-                sizes="(max-width: 720px) 100vw, 56vw"
-                preload
-              />
-              <span className="viewfinder top-left" aria-hidden="true" />
-              <span className="viewfinder bottom-right" aria-hidden="true" />
-              <span className="checker event-checker" aria-hidden="true" />
-            </div>
-            <div className="event-copy">
-              <div className="event-meta">
-                <Status value={f.status} />
-                <time dateTime={f.startsAt}>{date(f.startsAt, f.timezone)}</time>
-              </div>
-              <h1>{f.name}</h1>
-              {f.description && <p>{f.description}</p>}
-              <div className="actions">
-                <Link className="button" href={`${href}/find-photos`}>
-                  Încarcă un selfie
-                </Link>
-                <Link className="button outline" href={`${href}/upload`}>
-                  Încarcă fotografii <span aria-hidden="true">↗</span>
-                </Link>
-                <Link className="button outline" href={`${href}/challenges`}>
-                  Vezi provocările
-                </Link>
-              </div>
-            </div>
-          </section>
-          <section className="section event-schedule">
-            <h2>Program</h2>
-            {f.schedule.length ? (
-              <div className="rows">
-                {f.schedule.map((row) => (
-                  <article className="row" key={row.performanceId}>
-                    <strong>{row.artistName ?? "Spectacol"}</strong>
-                    <span>{f.stages.find((stage) => stage.id === row.stageId)?.name}</span>
-                    <span>{date(row.startsAt, f.timezone)}</span>
-                  </article>
-                ))}
-              </div>
-            ) : (
-              <Feedback>Programul nu este disponibil momentan.</Feedback>
-            )}
-          </section>
-        </>
-      )}
-      {current === "photos" &&
-        (section[1] ? (
-          <PhotoDetail festivalId={f.id} photoId={section[1]} />
-        ) : (
-          <MyPhotos festivalId={f.id} slug={f.slug} />
-        ))}
-    </Frame>
-  );
+  return <FanHome base={href} festivalId={f.id} />;
 }

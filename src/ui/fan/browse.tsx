@@ -85,7 +85,15 @@ function PhotoTile({ photo, index, href }: { photo?: Photo; index: number; href?
 }
 
 /** A6 · Festival gallery (220:16871). Until a public gallery API exists it lists the participant's own photos. */
-export function FanGallery({ base, festivalId }: { base: string; festivalId: string }) {
+export function FanGallery({
+  base,
+  festivalId,
+  tape,
+}: {
+  base: string;
+  festivalId: string;
+  tape: string;
+}) {
   const participant = useParticipant(festivalId);
   const photos = useQuery({
     queryKey: ["fan-gallery", festivalId, participant.principal],
@@ -100,7 +108,7 @@ export function FanGallery({ base, festivalId }: { base: string; festivalId: str
       base={base}
       active="gallery"
       back={base}
-      tape={["LIVE FROM BEACH, PLEASE!"]}
+      tape={[tape.toUpperCase()]}
       title="Festival gallery"
     >
       <div className="fan-chips" role="group" aria-label="Filter">
@@ -142,10 +150,12 @@ export function FanPhoto({
   base,
   festivalId,
   photoId,
+  tape,
 }: {
   base: string;
   festivalId: string;
   photoId: string;
+  tape: string;
 }) {
   const participant = useParticipant(festivalId);
   const [notice, setNotice] = useState<string | null>(null);
@@ -161,7 +171,7 @@ export function FanPhoto({
       base={base}
       active="gallery"
       back={`${base}/gallery`}
-      tape={["MAIN STAGE · SAT 11 JUL"]}
+      tape={[tape.toUpperCase()]}
       title="Photo"
     >
       <div className="fan-photo-large">
@@ -252,6 +262,7 @@ export function FanRewards({ base }: { base: string }) {
     enabled: Boolean(identity),
   });
   const items = rewards.data?.items ?? [];
+  const empty = Boolean(identity) && rewards.isSuccess && items.length === 0;
   let usableCount = 0;
   return (
     <TitledScreen
@@ -259,8 +270,18 @@ export function FanRewards({ base }: { base: string }) {
       active="menu"
       back={base}
       tape={["SHOW THE CODE AT THE BAR"]}
-      title="My rewards"
+      title={empty ? null : "My rewards"}
     >
+      {empty && (
+        <>
+          <p className="fan-eyebrow fan-eyebrow-top">NOTHING WON YET</p>
+          <h1 className="fan-title">My rewards</h1>
+          <div className="fan-empty">
+            <h2>No rewards yet</h2>
+            <p>Win a challenge and your code shows up here.</p>
+          </div>
+        </>
+      )}
       <div className="fan-rewards">
         {ready && !identity && (
           <p className="fan-note">
@@ -268,7 +289,6 @@ export function FanRewards({ base }: { base: string }) {
             <Link href={`/auth/login?next=${encodeURIComponent(`${base}/rewards`)}`}>Log in</Link>
           </p>
         )}
-        {identity && !rewards.isPending && !items.length && <p className="fan-note">No rewards yet.</p>}
         {items.map((item) => {
           const usable = item.status === "ALLOCATED";
           const style = usable ? (rewardStyles[usableCount++ % 2] ?? "navy") : "ink";

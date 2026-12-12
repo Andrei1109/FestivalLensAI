@@ -11,7 +11,7 @@ import { ApiError, cursor, mutation, request, transfer } from "../http";
 import type { PageData, SignedUpload } from "../http";
 import { useSession } from "../session";
 import { BackLink, Header, MenuLink } from "./kit";
-import { FanError } from "./states";
+import { FanError, FanLoading } from "./states";
 
 /**
  * One challenge, Figma section 1: the Tuborg (249:1958…2128), Red Bull (249:2215…2364) and
@@ -181,9 +181,7 @@ export function FanChallenge({
   const list = `${base}/challenges`;
   if (!challenge)
     return query.isPending ? (
-      <div className="fan">
-        <div className="fan-screen" aria-busy="true" />
-      </div>
+      <FanLoading />
     ) : (
       <FanError
         base={base}
