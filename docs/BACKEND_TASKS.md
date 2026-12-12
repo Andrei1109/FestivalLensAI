@@ -331,3 +331,7 @@ Verification for this update: 74 unit tests, 50 integration tests and 105 pgTAP 
 
 - **REVIEW** · 66/66 imagini moderate și aprobate în trei festivaluri locale. OpenCV real la 0.9 fără rezultate, comparație locală la 0.5 cu 2/7/6 candidați, download și izolare verificate. Calibrarea rămâne deschisă.
 - **REVIEW** · Challenge Coca-Cola cu imagine reală, verificare OpenAI și recompensă ALLOCATED. Locația browserului simulată și referința identică cu imaginea de intrare limitează concluziile. Fără deploy sau date personale în Git.
+
+## Public guest selfie upload — 2026-12-12
+
+- **REVIEW** · ADR-019 and discovery contract v1.3.0. Public matching switch, direct single-selfie entry, optional guided scanning and guest downloads implemented. Reward participation requires login. Private audiences retain their restrictions.

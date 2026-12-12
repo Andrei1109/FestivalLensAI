@@ -11,7 +11,7 @@ import { sha256Hex } from "@/shared/security/tokens";
 import { derivativeRef } from "@/modules/photos/processing.service";
 import { embeddings, faceModel } from "./provider";
 
-export const FACE_DISCOVERY_CONTRACT_VERSION = "1.2.0";
+export const FACE_DISCOVERY_CONTRACT_VERSION = "1.3.0";
 
 type Session = Database["public"]["Tables"]["face_search_sessions"]["Row"];
 const maxBytes = 10 * 1024 * 1024;
@@ -239,9 +239,10 @@ function visibleMatches(festivalId: string, id: string, principal: Principal) {
     .eq("photos.face_search_eligible", true)
     .eq("photos.moderation_status", "APPROVED")
     .is("photos.deleted_at", null)
-    .contains("photos.face_search_audience", [
-      principal.kind === "user" ? `user:${principal.userId}` : `guest:${owner(principal).id}`,
-    ]);
+    .or(
+      `face_search_audience.cs.{festival},face_search_audience.cs.{${principal.kind === "user" ? `user:${principal.userId}` : `guest:${owner(principal).id}`}}`,
+      { referencedTable: "photos" },
+    );
 }
 
 export async function downloadMatch(festivalId: string, id: string, photoId: string, principal: Principal) {

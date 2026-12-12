@@ -23,7 +23,7 @@ export function Discovery({ id, version }: { id: string; version: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const attempt = useRef("");
-  const [mode, setMode] = useState<"choose" | "scan" | "file">("choose");
+  const [mode, setMode] = useState<"scan" | "file">("file");
   const [consent, setConsent] = useState(false);
   const storagePrefix = `festivallens.search.${id}.`;
   const key = `${storagePrefix}${participant.principal ?? "none"}`;
@@ -97,15 +97,16 @@ export function Discovery({ id, version }: { id: string; version: string }) {
   return (
     <>
       <Masthead>Găsește poze</Masthead>
+      <p>Încarcă un selfie și găsește fotografiile tale de la festival. Nu ai nevoie de cont.</p>
       <Feedback error={error ?? check.error ?? results.error} />
       {!job && mode === "scan" && (
         <FaceScan
           onDone={(frames) => {
-            setMode("choose");
+            setMode("file");
             submit(frames);
           }}
           onCancel={() => {
-            setMode("choose");
+            setMode("file");
           }}
         />
       )}
@@ -133,36 +134,6 @@ export function Discovery({ id, version }: { id: string; version: string }) {
             Accept folosirea imaginilor feței mele pentru căutarea în fotografiile autorizate ale acestui
             festival. Imaginile se șterg după căutare.
           </label>
-          {mode === "choose" && (
-            <>
-              <button
-                type="button"
-                className="button"
-                disabled={busy || !consent || !participant.ready}
-                onClick={() => {
-                  attempt.current = "";
-                  setMode("scan");
-                }}
-              >
-                Scanează fața cu camera
-              </button>
-              <p className="face-scan-note">
-                Îți vom cere să privești drept și să întorci capul în ambele părți, ca să te găsim și în
-                pozele făcute din lateral.
-              </p>
-              <button
-                type="button"
-                className="button outline"
-                disabled={busy}
-                onClick={() => {
-                  attempt.current = "";
-                  setMode("file");
-                }}
-              >
-                Nu pot folosi camera: încarc o fotografie
-              </button>
-            </>
-          )}
           {mode === "file" && (
             <>
               <label className="field">
@@ -180,6 +151,17 @@ export function Discovery({ id, version }: { id: string; version: string }) {
               </label>
               <button className="button" disabled={busy || !consent || !participant.ready}>
                 Caută în fotografii
+              </button>
+              <button
+                type="button"
+                className="button outline"
+                disabled={busy || !consent || !participant.ready}
+                onClick={() => {
+                  attempt.current = "";
+                  setMode("scan");
+                }}
+              >
+                Scanează fața cu camera
               </button>
             </>
           )}

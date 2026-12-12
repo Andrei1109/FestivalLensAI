@@ -187,6 +187,7 @@ paths:
               properties:
                 eligible: { type: boolean }
                 allowDownload: { type: boolean, default: false }
+                publicMatching: { type: boolean, default: false }
                 rightsConfirmed: { const: true }
                 audience:
                   type: array

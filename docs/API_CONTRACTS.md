@@ -254,3 +254,7 @@ Metadata v2.0.0 ignores GPS even in tagged originals. Gallery admission uses fil
 ## Device presence v1.1.0
 
 Challenge creation requires location {latitude, longitude, accuracyMeters, observedAt (ISO UTC)}. Accept readings within 60 seconds, at most 10 seconds ahead and accuracy above zero up to 50 metres. The event boundary includes its edge. Required challenge subzones further restrict entry. Reject before reserving an attempt. Never persist raw readings. A successful reading indicates device presence at submission only.
+
+## Public guest matching v1.3.0
+
+Selfie upload, matching and authorized result downloads accept festival guest sessions without account login. Organizer discovery PUT accepts publicMatching (default false). When enabled, matching participants in this festival can view the photo without individual audience grants. Internally the audience contains the reserved festival marker. A photo must still be approved, eligible and matched. Downloads still require allowDownload. Challenges and rewards require an account. Existing private grants are preserved.

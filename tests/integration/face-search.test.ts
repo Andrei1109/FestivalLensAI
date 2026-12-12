@@ -112,6 +112,54 @@ it("matches only eligible photos, enforces ownership and removes results on with
   await expect(
     downloadMatch(festivalId, created.searchId, photoId, { ...principal, userId: SEED.users.organizerB }),
   ).rejects.toMatchObject({ code: "NOT_FOUND" });
+  const guestSession = await import("@/modules/auth/guest-sessions.service").then((m) =>
+    m.createGuestSession(festivalId),
+  );
+  const guest = {
+    kind: "guest" as const,
+    guestSessionId: guestSession.sessionId,
+    festivalId,
+    expiresAt: new Date(guestSession.expiresAt),
+  };
+  const guestSearch = await createSearch(festivalId, guest, randomUUID(), {
+    consentAccepted: true,
+    consentVersion: "2026-12",
+  });
+  if (!guestSearch.upload) throw new Error("Missing guest upload");
+  expect(
+    (
+      await fetch(guestSearch.upload.url, {
+        method: "PUT",
+        headers: { "content-type": "image/jpeg" },
+        body: Buffer.from(bytes),
+      })
+    ).ok,
+  ).toBe(true);
+  await completeSearch(festivalId, guestSearch.searchId, guest, "guest-it");
+  await runSearch(guestSearch.searchId);
+  expect((await searchResults(festivalId, guestSearch.searchId, guest, 30)).items).toHaveLength(0);
+  expect(
+    (
+      await call(setPolicy, "PUT", "/discovery", {
+        params,
+        token: await accessToken(SEED.emails.organizerA),
+        body: { ...policy, audience: [], publicMatching: true, allowDownload: true },
+      })
+    ).status,
+  ).toBe(200);
+  expect(
+    (await searchResults(festivalId, guestSearch.searchId, guest, 30)).items.map((r) => r.photoId),
+  ).toContain(photoId);
+  expect((await fetch((await downloadMatch(festivalId, guestSearch.searchId, photoId, guest)).url)).ok).toBe(
+    true,
+  );
+  await expect(
+    searchResults(festivalId, guestSearch.searchId, { ...guest, guestSessionId: randomUUID() }, 30),
+  ).rejects.toMatchObject({ code: "NOT_FOUND" });
+  await deleteSearch(festivalId, guestSearch.searchId, guest);
+  await expect(downloadMatch(festivalId, guestSearch.searchId, photoId, guest)).rejects.toMatchObject({
+    code: "NOT_FOUND",
+  });
   await db.from("photos").update({ face_search_audience: [] }).eq("id", photoId);
   expect((await searchResults(festivalId, created.searchId, principal, 30)).items).toHaveLength(0);
   await expect(download()).rejects.toMatchObject({ code: "NOT_FOUND" });

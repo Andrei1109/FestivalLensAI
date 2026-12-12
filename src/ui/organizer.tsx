@@ -482,6 +482,11 @@ function Photos({ id, section }: { id: string; section: string }) {
                   fields={[
                     field("eligible", "Eligibilă pentru căutare", "checkbox"),
                     field(
+                      "publicMatching",
+                      "Permite potriviri fără cont pentru participanții festivalului",
+                      "checkbox",
+                    ),
+                    field(
                       "allowDownload",
                       "Permite descărcarea potrivirilor pentru lista de acces",
                       "checkbox",

@@ -176,7 +176,8 @@ test("guest upload, moderation and artist favorites use the real stack", async (
         eligible: true,
         rightsConfirmed: true,
         allowDownload: true,
-        audience: [`user:${SEED.users.fan}`],
+        audience: [],
+        publicMatching: true,
       },
     });
     expect(grant.ok()).toBe(true);
@@ -186,16 +187,14 @@ test("guest upload, moderation and artist favorites use the real stack", async (
     const fanContext = await browser.newContext();
     try {
       const viewer = await fanContext.newPage();
-      await login(viewer, SEED.emails.fan);
-      await viewer.evaluate(
-        ({ key, value }) => {
-          sessionStorage.setItem(key, value);
-        },
-        { key: `festivallens.search.${id}.${SEED.users.fan}`, value: randomUUID() },
-      );
+      // A fresh browser has no account session.
       await viewer.goto(`/f/${slug}/find-photos`);
-      await expect(viewer.getByText(/Căutarea nu mai este disponibilă/)).toBeVisible({ timeout: 15000 });
-      await viewer.getByRole("button", { name: "Nu pot folosi camera: încarc o fotografie" }).click();
+      await expect(
+        viewer.getByText(
+          "Încarcă un selfie și găsește fotografiile tale de la festival. Nu ai nevoie de cont.",
+        ),
+      ).toBeVisible();
+
       await viewer
         .getByLabel("Alege fotografia de referință")
         .setInputFiles({ name: "synthetic.jpg", mimeType: "image/jpeg", buffer: await image.body() });

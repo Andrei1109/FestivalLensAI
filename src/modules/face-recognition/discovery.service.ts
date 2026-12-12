@@ -5,6 +5,7 @@ import { errors } from "@/shared/errors/app-error";
 
 export const discoveryInput = z.object({
   eligible: z.boolean(),
+  publicMatching: z.boolean().default(false),
   allowDownload: z.boolean().default(false),
   rightsConfirmed: z.literal(true),
   audience: z
@@ -25,7 +26,7 @@ export async function setDiscovery(
     p_actor: actor,
     p_download: input.allowDownload,
     p_eligible: input.eligible,
-    p_audience: [...new Set(input.audience)],
+    p_audience: [...new Set([...input.audience, ...(input.publicMatching ? ["festival"] : [])])],
   });
   if (error?.code === "P0002") throw errors.notFound("Photo");
   if (error?.code === "22023") throw errors.conflict("Photo must be approved and completely processed.");
