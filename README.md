@@ -4,9 +4,10 @@ FestivalLens AI is a multi-tenant festival photo platform. Fans upload festival 
 
 The Next.js app serves the Street Pink web UI and the versioned API from one origin.
 
-> **Provenance:** this repository starts from an import of pre-existing FestivalLens backend work
-> (first commit, "Import FestivalLens backend (pre-existing work)"). Every later commit is new work
-> done in this repository. See `docs/WORKLOG.md` for the dated log of both.
+> **Provenance:** this repository starts from imports of pre-existing FestivalLens work: the backend
+> (commit "Import FestivalLens backend (pre-existing work)") and the Street Pink frontend draft by
+> gabrielpanaitescu (commit "Import Street Pink frontend draft (pre-existing work)"). Every later
+> commit is new work done in this repository. See `docs/WORKLOG.md` for the dated log.
 
 ## Stack
 

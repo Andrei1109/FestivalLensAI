@@ -866,3 +866,9 @@ pgTAP `004` acoperă:
 - La cererea owner-ului, codul backend-ului FestivalLens existent a fost importat în `D:\Proiecte\FestivalLensAI`, cu un repo git nou (`Andrei1109/FestivalLensAI`). Primul commit este marcat explicit ca import de muncă preexistentă. Tot ce urmează după el este muncă nouă, cu date reale.
 - Au fost copiate 257 de fișiere: tot ce era urmărit de git, plus `PROJECT_PROMPT.txt`. Nu au fost copiate `.env.local`, `.env.staging`, imaginile de test, logurile Postman, modelele ONNX, mediul Python și `node_modules`.
 - Urmează conectarea la un proiect Supabase nou și la o cheie OpenAI nouă, puse de owner direct în fișierele `.env`.
+
+## 2026-12-12 — Import frontend Street Pink în repo-ul nou
+
+- Owner-ul a făcut pull în repo-ul vechi și a cerut aducerea modificărilor în `FestivalLensAI`. `origin/main` din repo-ul vechi avea 3 commituri noi ale lui gabrielpanaitescu: `d61fa92` (12-12 00:26, implementare aplicație web Street Pink), `f82ccfc` (merge) și `faea453` (10:26, frontend draft). Toate sunt anterioare creării repo-ului nou, deci sunt importate ca muncă preexistentă, cu autorul original păstrat.
+- Diff-ul `8cceb9d..origin/main` are 58 de fișiere și +6779/-17 linii: frontend Next.js (`src/app`, `src/ui`), fonturi și imagini în `public/`, Playwright (`tests/e2e`, `playwright.config.ts`), workflow GitHub `verify.yml`, `docs/ui-v1/`, `docs/PROJECT_PLAN.md`, PDF-ul Figma, ADR-015, fixul markerilor în mockul de validare și testul de regresie.
+- Scanarea diff-ului nu a găsit chei sau parole. Patch-ul a fost aplicat fără `README.md` și `docs/WORKLOG.md`, care erau modificate în ambele părți. Le-am îmbinat manual: README păstrează nota de proveniență, actualizată cu acest import. Intrările din WORKLOG sunt inserate cronologic, înaintea intrărilor din 2026-12-12 despre prompt și import.
