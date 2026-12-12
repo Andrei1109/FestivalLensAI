@@ -20,7 +20,7 @@ export default async function FestivalPage({
       config={{
         photoTerms: process.env.PHOTO_TERMS_VERSION ?? "2026-12",
         challengeTerms: process.env.CHALLENGE_TERMS_VERSION ?? "2026-12",
-        faceEnabled: process.env.FEATURE_FACE_SEARCH_ENABLED === "true",
+        faceEnabled: ["true", "1"].includes(process.env.FEATURE_FACE_SEARCH_ENABLED ?? "false"),
         faceTerms: process.env.FACE_CONSENT_VERSION ?? "2026-12",
       }}
     />

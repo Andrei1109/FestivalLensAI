@@ -16,7 +16,9 @@ export function FestivalEntry() {
           setInvalid(true);
           return;
         }
-        router.push(`/f/${encodeURIComponent(value.toLowerCase())}`);
+        const submitter = event.nativeEvent instanceof SubmitEvent ? event.nativeEvent.submitter : null;
+        const selfie = submitter instanceof HTMLButtonElement && submitter.value === "selfie";
+        router.push(`/f/${encodeURIComponent(value.toLowerCase())}${selfie ? "/find-photos" : ""}`);
       }}
     >
       <label className="field">
@@ -35,7 +37,11 @@ export function FestivalEntry() {
           required
         />
       </label>
-      <button className="button">
+      <p>Alege festivalul pentru a găsi fotografiile în care apari. Nu ai nevoie de cont.</p>
+      <button className="button" type="submit" name="action" value="selfie">
+        Încarcă un selfie
+      </button>
+      <button className="button outline" type="submit" name="action" value="festival">
         Deschide festivalul <span aria-hidden="true">↗</span>
       </button>
       {invalid && (

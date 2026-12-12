@@ -24,6 +24,12 @@ test("festival entry works at a mobile viewport", async ({ page }) => {
   await page.getByRole("button", { name: "Deschide festivalul" }).click();
   await expect(page.getByRole("heading", { name: "Festival A (seed)" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Încarcă fotografii" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Încarcă un selfie", exact: true })).toBeVisible();
+  await page.goto("/");
+  await page.getByLabel("Linkul sau codul festivalului").fill("festival-a");
+  await page.getByRole("button", { name: "Încarcă un selfie", exact: true }).click();
+  await expect(page).toHaveURL(/\/f\/festival-a\/find-photos$/);
+  await expect(page.getByLabel("Alege fotografia de referință")).toBeVisible();
   await page.goto("/f/nonexistent-festival");
   await expect(page.getByRole("main").getByRole("alert")).toContainText("Resursa nu este disponibilă.");
 });

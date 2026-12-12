@@ -529,7 +529,7 @@ export function FestivalScreen({
     ["upload", "Încarcă", `${href}/upload`],
     ["photos", "Pozele mele", `${href}/photos`],
     ["challenges", "Provocări", `${href}/challenges`],
-    ...(config.faceEnabled ? [["find-photos", "Găsește poze", `${href}/find-photos`]] : []),
+    ["find-photos", "Selfie · Găsește poze", `${href}/find-photos`],
   ];
   return (
     <Frame variant="festival">
@@ -563,7 +563,10 @@ export function FestivalScreen({
               <h1>{f.name}</h1>
               {f.description && <p>{f.description}</p>}
               <div className="actions">
-                <Link className="button" href={`${href}/upload`}>
+                <Link className="button" href={`${href}/find-photos`}>
+                  Încarcă un selfie
+                </Link>
+                <Link className="button outline" href={`${href}/upload`}>
                   Încarcă fotografii <span aria-hidden="true">↗</span>
                 </Link>
                 <Link className="button outline" href={`${href}/challenges`}>
@@ -604,7 +607,7 @@ export function FestivalScreen({
         (config.faceEnabled ? (
           <Discovery id={f.id} version={config.faceTerms} />
         ) : (
-          <Feedback>Căutarea nu este disponibilă pentru acest festival.</Feedback>
+          <Feedback>Căutarea prin selfie nu este disponibilă momentan. Revino mai târziu.</Feedback>
         ))}
     </Frame>
   );

@@ -18,7 +18,7 @@ export default function Home() {
             <em>în imagini.</em>
           </h1>
           <p className="home-intro">
-            Vezi programul, încarcă pozele tale și descoperă provocările festivalului.
+            Găsește fotografiile tale cu un selfie, încarcă poze și descoperă provocările festivalului.
           </p>
           <FestivalEntry />
         </div>

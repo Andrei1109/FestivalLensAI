@@ -1091,3 +1091,10 @@ pgTAP `004` acoperă:
 - Formularul public începe direct cu selectorul de selfie și explică accesul fără cont. Consimțământul rămâne obligatoriu, scanarea ghidată este opțională. Participarea la provocări cu recompense cere cont.
 - Integrarea pentru guest a trecut 2/2 teste, incluzând upload, rezultat ascuns când audiența este privată, rezultat și download după publicMatching, izolare între guest sessions și retragerea consimțământului. pnpm check a trecut (75/75 unitare, typecheck, lint și format). Build cod 0. Playwright folosește un context nou fără login pentru selfie și download. Nu am procesat date biometrice reale în această schimbare.
 - Playwright app pe build: 5/5 în 22,2 s. Typecheck final și git diff --check au trecut. Workerul local a fost oprit.
+
+## 2026-12-12 — Buton vizibil pentru selfie la intrarea pe site
+
+- Owner-ul a raportat lipsa butonului la https://festivallens-ai.vercel.app/. GET public HTTP 200 a confirmat absența textului Încarcă un selfie și prezența Deschide festivalul. Cauza din cod: homepage fără acțiune de selfie, iar pagina festivalului avea doar tab condiționat de feature flag.
+- Am adăugat buton explicit în formularul de intrare și în hero-ul festivalului. Homepage cere festivalul pentru izolarea colecției, apoi navighează direct la find-photos. Tabul rămâne vizibil chiar când funcția este indisponibilă, cu mesaj clar în pagină. UI acceptă true și 1 pentru flag, ca backendul. Nu am activat procesarea biometrică prin configurație.
+- Am verificat pe mobil navigarea homepage → selfie fără login. Build local trecut, browserul exercită ambele căi. Primul pnpm check a găsit două condiții redundante din simplificarea anterioară a formularului. Le-am eliminat și am reluat verificarea.
+- Rezultat final: pnpm check cod 0, 75/75 unitare; Playwright app 5/5 în 24 s, inclusiv homepage pe mobil către selfie fără login. git diff --check curat. Workerul local oprit.

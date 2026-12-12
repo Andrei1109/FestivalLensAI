@@ -115,7 +115,6 @@ export function Discovery({ id, version }: { id: string; version: string }) {
           className="form panel"
           onSubmit={(event) => {
             event.preventDefault();
-            if (mode !== "file") return;
             const file = new FormData(event.currentTarget).get("selfie");
             if (!(file instanceof File) || !file.size) return;
             submit([file]);
@@ -134,37 +133,35 @@ export function Discovery({ id, version }: { id: string; version: string }) {
             Accept folosirea imaginilor feței mele pentru căutarea în fotografiile autorizate ale acestui
             festival. Imaginile se șterg după căutare.
           </label>
-          {mode === "file" && (
-            <>
-              <label className="field">
-                Alege fotografia de referință
-                <input
-                  type="file"
-                  name="selfie"
-                  accept="image/jpeg,image/png,image/webp"
-                  required
-                  disabled={busy}
-                  onChange={() => {
-                    attempt.current = "";
-                  }}
-                />
-              </label>
-              <button className="button" disabled={busy || !consent || !participant.ready}>
-                Caută în fotografii
-              </button>
-              <button
-                type="button"
-                className="button outline"
-                disabled={busy || !consent || !participant.ready}
-                onClick={() => {
+          <>
+            <label className="field">
+              Alege fotografia de referință
+              <input
+                type="file"
+                name="selfie"
+                accept="image/jpeg,image/png,image/webp"
+                required
+                disabled={busy}
+                onChange={() => {
                   attempt.current = "";
-                  setMode("scan");
                 }}
-              >
-                Scanează fața cu camera
-              </button>
-            </>
-          )}
+              />
+            </label>
+            <button className="button" disabled={busy || !consent || !participant.ready}>
+              Caută în fotografii
+            </button>
+            <button
+              type="button"
+              className="button outline"
+              disabled={busy || !consent || !participant.ready}
+              onClick={() => {
+                attempt.current = "";
+                setMode("scan");
+              }}
+            >
+              Scanează fața cu camera
+            </button>
+          </>
         </form>
       )}
       {job && (

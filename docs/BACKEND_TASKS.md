@@ -335,3 +335,5 @@ Verification for this update: 74 unit tests, 50 integration tests and 105 pgTAP 
 ## Public guest selfie upload — 2026-12-12
 
 - **REVIEW** · ADR-019 and discovery contract v1.3.0. Public matching switch, direct single-selfie entry, optional guided scanning and guest downloads implemented. Reward participation requires login. Private audiences retain their restrictions.
+
+- **REVIEW** · Buton Încarcă un selfie vizibil pe homepage și pagina festivalului. Homepage navighează după selectarea festivalului, fără login. Mesaj de indisponibilitate când funcția este oprită.
