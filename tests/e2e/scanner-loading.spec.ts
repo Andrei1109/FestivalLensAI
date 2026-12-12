@@ -22,7 +22,7 @@ for (const state of ["ready", "missing", "stalled"]) {
       await page.getByRole("button", { name: "Scanează fața cu camera" }).click();
       if (state === "stalled") {
         await expect(page.getByText("Se încarcă modelul de scanare…")).toBeVisible({ timeout: 30000 });
-        await page.clock.fastForward(46000);
+        await page.clock.fastForward(91000);
       }
       if (unavailable) {
         await expect(

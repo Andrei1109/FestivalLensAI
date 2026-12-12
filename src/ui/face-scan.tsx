@@ -123,7 +123,7 @@ export function FaceScan({ onDone, onCancel }: { onDone: (frames: File[]) => voi
     };
     const startupTimer = window.setTimeout(() => {
       fail("Încărcarea scanerului durează prea mult. Poți continua cu un selfie încărcat din telefon.");
-    }, 45000);
+    }, 90000);
     const tick = () => {
       if (life.stopped || !landmarker || !video.current) return;
       const element = video.current;
@@ -198,6 +198,7 @@ export function FaceScan({ onDone, onCancel }: { onDone: (frames: File[]) => voi
           throw new Error("Modelul de scanare nu este disponibil. Încarcă un selfie din telefon.");
         const modelAssetBuffer = new Uint8Array(await model.arrayBuffer());
         if (isStopped()) return;
+        setMessage("Se inițializează detectorul… La prima utilizare poate dura mai mult.");
         landmarker = await vision.FaceLandmarker.createFromOptions(fileset, {
           baseOptions: { modelAssetBuffer },
           runningMode: "VIDEO",
