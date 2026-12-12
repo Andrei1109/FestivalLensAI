@@ -175,7 +175,7 @@ export async function indexPhoto(id: string) {
   const bytes = await storage().readObject(derivativeRef(photo.data.festival_id, id, "DISPLAY"), {
     maxBytes: 10 * 1024 * 1024,
   });
-  const { vectors } = await embeddings(bytes);
+  const { vectors } = await embeddings(bytes, "display");
   const model = faceModel();
   const { error } = await db.rpc("replace_photo_face_index", {
     p_photo: id,

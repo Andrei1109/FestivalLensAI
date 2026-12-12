@@ -4,6 +4,7 @@ import { embeddings } from "@/modules/face-recognition/provider";
 import { resetEnvCacheForTests } from "@/shared/config/env";
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   resetEnvCacheForTests();
 });
@@ -78,6 +79,24 @@ describe("remote face provider", () => {
       "x-face-secret": env.FACE_SERVICE_SECRET,
     });
     vi.unstubAllGlobals();
+  });
+
+  it("preserves the DISPLAY JPEG for crowd indexing and still normalizes selfies", async () => {
+    configure();
+    const photo = await sharp({
+      create: { width: 2048, height: 1024, channels: 3, background: "green" },
+    })
+      .jpeg()
+      .toBuffer();
+    const sent: Buffer[] = [];
+    vi.stubGlobal("fetch", (_url: string, init: RequestInit) => {
+      sent.push(Buffer.from(init.body as Uint8Array));
+      return Promise.resolve(Response.json({ count: 0, vectors: [] }));
+    });
+    await embeddings(photo, "display");
+    await embeddings(photo);
+    expect(sent[0]).toEqual(photo);
+    expect((await sharp(sent[1]).metadata()).width).toBe(1600);
   });
 
   it("fails closed on HTTP errors and malformed vectors", async () => {

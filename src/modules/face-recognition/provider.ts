@@ -33,13 +33,18 @@ async function remoteEmbeddings(image: Buffer, url: string | undefined, secret: 
   }
 }
 
-export async function embeddings(bytes: Uint8Array) {
+export async function embeddings(bytes: Uint8Array, source: "selfie" | "display" = "selfie") {
   const env = getEnv();
-  const image = await sharp(bytes, { limitInputPixels: env.IMAGE_MAX_PIXELS })
-    .rotate()
-    .resize({ width: 1600, height: 1600, fit: "inside", withoutEnlargement: true })
-    .jpeg()
-    .toBuffer();
+  // DISPLAY is already oriented, stripped of metadata and bounded to 2048px.
+  // Preserve small faces without another lossy encode. Keep mock hashes comparable.
+  const image =
+    source === "display" && env.FACE_PROVIDER !== "mock" && bytes.byteLength <= 4_000_000
+      ? Buffer.from(bytes)
+      : await sharp(bytes, { limitInputPixels: env.IMAGE_MAX_PIXELS })
+          .rotate()
+          .resize({ width: 1600, height: 1600, fit: "inside", withoutEnlargement: true })
+          .jpeg()
+          .toBuffer();
   if (env.FACE_PROVIDER === "mock") {
     const digest = createHash("sha512").update(image).digest();
     const vector = Array.from({ length: 128 }, (_, i) => {
