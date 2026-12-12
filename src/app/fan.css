@@ -1094,24 +1094,6 @@
 }
 
 /* C2 · Searching (238:999) */
-.fan-search-avatar {
-  position: relative;
-  display: block;
-  width: 120px;
-  height: 120px;
-  margin: 8px auto 0;
-  border: 4px solid var(--fan-pink);
-  border-radius: 60px;
-  background: var(--fan-yellow);
-}
-.fan-search-avatar img {
-  width: 100%;
-  height: 100%;
-  border: 3px solid #fff;
-  border-radius: 50%;
-  object-fit: cover;
-  transform: scaleX(-1);
-}
 .fan .fan-steps {
   display: grid;
   gap: 10px;

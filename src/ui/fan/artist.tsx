@@ -11,6 +11,7 @@ import { useSession } from "../session";
 import type { Tokens } from "../session";
 import { BackButton, BackLink, Header } from "./kit";
 import { FanScreen } from "./screens";
+import { PhotoSkeleton } from "./kit";
 import { FanError, FanLoading } from "./states";
 
 /**
@@ -614,9 +615,7 @@ function ArtistShow({ show, single }: { show: Performance; single: boolean }) {
         </span>
       </div>
       {photos.isPending ? (
-        <p className="fan-note" role="status">
-          Loading your photos…
-        </p>
+        <PhotoSkeleton />
       ) : items.length === 0 ? (
         <p className="fan-note">
           No approved photos from your show yet. They appear here once fans upload them and they pass the
@@ -716,9 +715,7 @@ function ArtistFavorites({ show }: { show: Performance }) {
       aside={<span className="fan-artist-count">{String(selected.size)} selected</span>}
     >
       {photos.isPending ? (
-        <p className="fan-note" role="status">
-          Loading your photos…
-        </p>
+        <PhotoSkeleton />
       ) : (
         <ul className="fan-artist-grid fan-artist-pick">
           {items.map((photo, index) => {

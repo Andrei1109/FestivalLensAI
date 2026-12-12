@@ -151,3 +151,13 @@ export function MenuLink({ base }: { base: string }) {
     </Link>
   );
 }
+
+export function PhotoSkeleton() {
+  return (
+    <div className="photo-skeleton" role="status" aria-label="Loading photos">
+      {[1, 2, 3, 4].map((n) => (
+        <span key={n} />
+      ))}
+    </div>
+  );
+}

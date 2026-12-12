@@ -1,5 +1,4 @@
-// The face service already reduces inputs to 1600px. Resize before transfer on
-// metered links and avoid recompressing small JPEGs. Never persist a selfie.
+// Only resize when the original exceeds the search API limit.
 export async function prepareSelfie(file: File): Promise<File> {
   if (!file.size || !["image/jpeg", "image/png", "image/webp"].includes(file.type))
     throw new Error("Choose a JPEG, PNG or WebP selfie.");
@@ -11,7 +10,8 @@ export async function prepareSelfie(file: File): Promise<File> {
     image.src = url;
     await image.decode();
     const scale = Math.min(1, 1600 / Math.max(image.naturalWidth, image.naturalHeight));
-    if (scale === 1 && file.type === "image/jpeg" && file.size <= 512 * 1024) return file;
+    // Avoid a second JPEG encode before Sharp normalizes the original on the server.
+    if (file.size <= 10 * 1024 * 1024) return file;
     canvas.width = Math.round(image.naturalWidth * scale);
     canvas.height = Math.round(image.naturalHeight * scale);
     const ctx = canvas.getContext("2d");

@@ -10,6 +10,8 @@ import { cameraIssueText, useCamera } from "../face-scan";
 import Link from "next/link";
 import { BackButton, BackLink, PosterTape } from "./kit";
 import { TitledScreen } from "./browse";
+import { usePreview } from "./preview";
+import { PhotoSkeleton } from "./kit";
 import { prepareSelfie } from "./selfie";
 import { FanError, FanOffline, isOffline } from "./states";
 
@@ -100,13 +102,11 @@ export function FanFindPhotos({
   step?: string;
 }) {
   const search = useSearch(festivalId);
-  const [frame, setFrame] = useState<string | null>(null);
-  useEffect(
-    () => () => {
-      if (frame) URL.revokeObjectURL(frame);
-    },
-    [frame],
-  );
+  const { frame, setFrame } = usePreview();
+  const finished = search.check.data?.status === "COMPLETED" || search.check.data?.status === "FAILED";
+  useEffect(() => {
+    if (finished && step !== "selfie") setFrame(null);
+  }, [finished, setFrame, step]);
   if (!enabled)
     return (
       <FanError
@@ -397,7 +397,7 @@ function Selfie({
         tape={["AI LOOKS FOR YOU"]}
         title={busy ? "Sending your selfie" : "Upload paused"}
       >
-        <span className="fan-search-avatar">{preview && <img src={preview} alt="Your selfie" />}</span>
+        <ScanPoster frame={preview} />
         <p className="fan-note" role={error ? "alert" : "status"}>
           {error ?? stage}
         </p>
@@ -589,6 +589,18 @@ function Retry({ base, search, frame }: { base: string; search: SearchState; fra
 const notifyKey = (festivalId: string) => `festivallens.notify.${festivalId}`;
 
 /** C2 · Searching (238:999). The API reports only the status, so the steps follow it. */
+function ScanPoster({ frame }: { frame: string | null }) {
+  return (
+    <div className="scan-poster" aria-hidden="true">
+      <div className="scan-print">
+        <div>
+          {frame ? <img src={frame} alt="" /> : <img className="scan-symbol" src="/ui/scan.svg" alt="" />}
+        </div>
+        <b>FESTIVALLENS ✦ AI</b>
+      </div>
+    </div>
+  );
+}
 function SlowConnection() {
   const [slow, setSlow] = useState(false);
   useEffect(() => {
@@ -602,21 +614,15 @@ function SlowConnection() {
   return (
     <div role="status" className="fan-wait">
       <span aria-hidden="true" />
-      {slow && "Still working. Keep this page open."}
+      {slow && "Taking a little longer. Keep this tab open."}
     </div>
   );
 }
 
 function SearchLoading({ base }: { base: string }) {
   return (
-    <TitledScreen
-      base={base}
-      active="home"
-      back={base}
-      tape={["AI LOOKS FOR YOU"]}
-      title="Loading your photos"
-    >
-      <SlowConnection />
+    <TitledScreen base={base} active="home" back={base} tape={["AI LOOKS FOR YOU"]} title="Your photos">
+      <PhotoSkeleton />
     </TitledScreen>
   );
 }
@@ -644,20 +650,19 @@ function Searching({
   const steps: [string, string, "done" | "active" | "waiting"][] = [
     ["Selfie received", "Upload complete", "done"],
     [
-      "Searching the festival",
-      pending ? `${String(pending)} new photos still processing` : "Approved photos",
+      "Looking for matches",
+      pending ? `${String(pending)} new photos still processing` : "Checking festival photos",
       "active",
     ],
-    ["Matching your face", "In progress", "active"],
     ["Building your gallery", "Next", "waiting"],
   ];
   return (
     <TitledScreen base={base} active="home" back={base} tape={["AI LOOKS FOR YOU"]} title="Searching">
-      <span className="fan-search-avatar">{frame && <img src={frame} alt="Your selfie" />}</span>
+      <ScanPoster frame={frame} />
       <ol className="fan-steps" aria-label="Search progress">
         {steps.map(([title, text, state]) => (
           <li key={title} className={state}>
-            <span aria-hidden="true">{state === "done" ? "✓" : ""}</span>
+            <span aria-hidden="true">{state === "done" ? "✓" : state === "active" ? "✦" : "3"}</span>
             <strong>{title}</strong>
             <small>{text}</small>
           </li>
@@ -756,21 +761,25 @@ function NoPhotos({ base, search }: { base: string; search: SearchState }) {
       base={base}
       active="home"
       back={base}
-      tape={["WE KEEP LOOKING"]}
+      tape={[pending ? "MORE PHOTOS ON THE WAY" : "FIND YOUR PHOTOS"]}
       title={pending ? "No photos yet" : null}
     >
       {!pending ? (
         <>
-          <p className="fan-eyebrow fan-eyebrow-top">0 PHOTOS OF YOU</p>
-          <h1 className="fan-title">My photos</h1>
-          <div className="fan-empty">
-            <h2>No photos found</h2>
-            <p>
-              Try a new selfie in better light,
-              <br />
-              or check back after the next show.
-            </p>
+          <h1 className="fan-title">No photos found</h1>
+          <div className="fan-nophotos empty-search">
+            <img className="fan-shape" src="/ui/nophotos-fill.svg" alt="" />
+            <img className="fan-shape" src="/ui/nophotos-texture.svg" alt="" />
+            <img className="fan-shape" src="/ui/nophotos-outline.svg" alt="" />
+            <h2>
+              Try a<br />
+              new angle
+            </h2>
+            <img className="fan-nophotos-person" src="/ui/nophotos-person.webp" alt="" />
           </div>
+          <p className="fan-nophotos-tip">
+            Face the light and keep your whole face in view. You can also search again after the next show.
+          </p>
         </>
       ) : (
         <>

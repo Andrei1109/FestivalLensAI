@@ -8,7 +8,7 @@ import type { PageData } from "../http";
 import type { Photo } from "../festival";
 import { useParticipant } from "../festival";
 import { useSession } from "../session";
-import { BackLink, Header, MenuLink } from "./kit";
+import { BackLink, Header, MenuLink, PhotoSkeleton } from "./kit";
 import type { TextureName } from "./kit";
 import { FanScreen } from "./screens";
 import type { Tab } from "./kit";
@@ -142,18 +142,16 @@ export function FanGallery({ base, festivalId, tape }: { base: string; festivalI
           </div>
         ))}
       </div>
-      {photos.error ? (
+      {participant.principal && photos.isPending ? (
+        <PhotoSkeleton />
+      ) : photos.error ? (
         <p className="fan-note" role="alert">
           Could not load your photos. <button onClick={() => void photos.refetch()}>Retry</button>
         </p>
       ) : (
         !shown.length && (
           <p className="fan-note">
-            {participant.principal && photos.isPending
-              ? "Loading photos…"
-              : items.length
-                ? "No photos in this filter."
-                : "Your festival uploads will appear here."}
+            {items.length ? "No photos in this filter." : "Your festival uploads will appear here."}
           </p>
         )
       )}
@@ -418,6 +416,7 @@ export function FanChallenges({ base, slug }: { base: string; slug: string }) {
             {list.error instanceof Error ? list.error.message : "Something went wrong."}
           </p>
         )}
+        {list.isPending && <PhotoSkeleton />}
         {items.map((challenge, index) => (
           <Link
             key={challenge.id}

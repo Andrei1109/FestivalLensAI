@@ -70,6 +70,14 @@ export function Feedback({ error, children }: { error?: unknown; children?: Reac
         {error instanceof Error ? error.message : "Something went wrong."}
       </p>
     );
+  if (typeof children === "string" && children.startsWith("Loading"))
+    return (
+      <div role="status" aria-label={children} className="panel-skeleton">
+        <i />
+        <i />
+        <i />
+      </div>
+    );
   return children ? (
     <p className="feedback" role="status">
       {children}

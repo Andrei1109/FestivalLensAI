@@ -515,7 +515,6 @@
   .fan-scan-line {
     animation-duration: 1.5s;
   }
-  .fan-search-avatar::before,
   .fan-nophotos::before {
     content: "";
     position: absolute;
@@ -568,19 +567,6 @@
   font-size: 14px;
   font-weight: 600;
 }
-.fan-wait span {
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  border: 5px solid var(--fan-yellow);
-  border-top-color: var(--fan-ink);
-  animation: waiting-spin 0.9s linear infinite;
-}
-@keyframes waiting-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
 .fan-route-wait {
   position: fixed;
   z-index: 40;
@@ -615,5 +601,180 @@
 @keyframes photo-placeholder {
   to {
     background-position: -170% 0;
+  }
+}
+.scan-poster {
+  position: relative;
+  width: 140px;
+  height: 146px;
+  margin: 26px auto 0;
+  isolation: isolate;
+}
+.scan-poster::before,
+.scan-poster::after,
+.scan-print {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 10px;
+  box-shadow: 0 6px 12px #16052222;
+}
+.scan-poster::before {
+  background: var(--fan-pink);
+  rotate: -12deg;
+  translate: -16px 2px;
+}
+.scan-poster::after {
+  background: var(--fan-ink);
+  rotate: 10deg;
+  translate: 15px 3px;
+  z-index: -1;
+}
+.scan-print {
+  padding: 7px;
+  background: var(--fan-yellow);
+  rotate: -3deg;
+  text-align: center;
+}
+.scan-print div {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 110px;
+  overflow: hidden;
+  border-radius: 5px;
+  background: var(--fan-ink);
+}
+.scan-print img {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.scan-print .scan-symbol {
+  width: 55px;
+  height: 55px;
+}
+.scan-print b {
+  font: 800 15px/25px var(--fan-display);
+}
+.scan-print div::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 3px;
+  background: var(--fan-pink);
+  box-shadow: 0 0 15px 3px #ff4db394;
+}
+.fan-steps li.active {
+  background: var(--fan-ink);
+  color: white;
+}
+.fan-steps li.active small {
+  color: #eee;
+}
+.fan-steps li.active > span {
+  color: var(--fan-ink);
+  background: var(--fan-pink);
+  animation: none;
+}
+.fan-steps li.done > span {
+  color: var(--fan-ink);
+}
+.fan-wait span,
+.fan-route-wait {
+  display: block;
+  width: 100%;
+  height: 5px;
+  border-radius: 10px;
+  background: #eee;
+  overflow: hidden;
+}
+.fan-wait span::after,
+.fan-route-wait::after {
+  content: "";
+  display: block;
+  width: 40%;
+  height: 100%;
+  background: var(--pink);
+  border-radius: 8px;
+}
+.fan-route-wait {
+  top: 0;
+  padding: 0;
+  width: min(390px, 100%);
+  font-size: 0;
+  line-height: 0;
+}
+.photo-skeleton,
+.panel-skeleton {
+  display: grid;
+  gap: 10px;
+  margin: 18px 0;
+}
+.photo-skeleton {
+  grid-template-columns: repeat(2, 1fr);
+}
+.photo-skeleton span,
+.panel-skeleton i {
+  background: #f1eef1;
+  border-radius: 16px;
+  display: block;
+  height: 145px;
+}
+.panel-skeleton i {
+  height: 16px;
+}
+.panel-skeleton i:first-child {
+  width: 45%;
+  height: 22px;
+}
+.panel-skeleton i:last-child {
+  width: 70%;
+}
+.fan .empty-search h2 {
+  font-size: clamp(20px, 6vw, 24px);
+}
+@media (max-width: 370px) {
+  .empty-search .fan-nophotos-person {
+    left: auto;
+    right: -5px;
+    width: 50%;
+    height: auto;
+    top: auto;
+    bottom: 0;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .scan-print {
+    animation: print-float 2.8s ease-in-out infinite alternate;
+  }
+  .scan-print div::after {
+    animation: print-scan 1.65s ease-in-out infinite alternate;
+  }
+  .fan-wait span::after,
+  .fan-route-wait::after {
+    animation: progress-slide 1.15s ease-in-out infinite alternate;
+  }
+  .photo-skeleton span,
+  .panel-skeleton i {
+    background: linear-gradient(100deg, #f1eef1 35%, #fff 50%, #f1eef1 65%) 0 0/250% 100%;
+    animation: photo-placeholder 1.6s linear infinite;
+  }
+}
+@keyframes print-float {
+  to {
+    translate: 0 -6px;
+    rotate: 2deg;
+  }
+}
+@keyframes print-scan {
+  to {
+    translate: 0 107px;
+  }
+}
+@keyframes progress-slide {
+  to {
+    transform: translateX(150%);
   }
 }

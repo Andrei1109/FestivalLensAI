@@ -188,8 +188,8 @@ test("large picker selfie retries completion without another transfer or a false
   const sent = transfers[0];
   if (!sent) throw new Error("Missing transfer");
   const metadata = await sharp(sent).metadata();
-  expect(metadata.width).toBe(1600);
-  expect(metadata.format).toBe("jpeg");
+  expect(metadata.width).toBe(3200);
+  expect(sent.equals(buffer)).toBe(true);
   await page.getByRole("button", { name: "Try again" }).click();
   await expect(
     page.getByRole("heading", { name: /No photos|Try that again|[1-9]\d* photos? of you/ }),

@@ -1296,3 +1296,8 @@ pgTAP `004` acoperă:
 - ADR-021 și contract 2.0.0. Am eliminat condiția separată de download pentru potriviri inclusiv private, păstrând audiența. Am blocat descărcarea directă înainte de aprobare. Am actualizat OpenAPI, documentația și testele sintetice.
 - pnpm typecheck exit 0. pnpm test · 75 passed (75). Integrare face-search și gallery-artists · 12 passed (12). pnpm lint · 5 problems (5 errors, 0 warnings) în discover.tsx și scanner-loading.spec.ts, nemodificate. Prettier a semnalat două fișiere și le-am formatat. Nu am rulat E2E.
 - La cererea proprietarului am integrat origin/main (83e485f) prin rebase înainte de push. Am păstrat ambele completări din jurnal și lista de sarcini. După sincronizare pnpm lint a trecut cu exit 0.
+
+### 2026-12-12 · Diagnostic căutare manuală
+
+- Fast-forward la 95a2a9a. În staging am verificat 98 de fotografii, 60 din cele 66 JPEG din folder corespund după SHA-256. Ultima sesiune verificată a fost COMPLETED cu zero rezultate în DB, după sesiuni cu două și patru. Selfie-urile au fost șterse, deci nu se poate determina dacă imaginile au fost identice sau cauza exactă. Nu am reanalizat date biometrice.
+- Trimit fișierul original când încape în limita de 10 MiB a serverului. Am păstrat compresia peste limită. Am înlocuit cercul gol și spinnerul cu fotografii suprapuse, scanare, progres și substituenți pentru galerii și panouri. Previzualizarea temporară este limitată la fluxul selfie și la 60 s.
