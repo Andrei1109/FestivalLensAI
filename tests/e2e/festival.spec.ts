@@ -1,0 +1,354 @@
+import { expect, test } from "@playwright/test";
+import type { APIRequestContext, Page } from "@playwright/test";
+import { randomUUID } from "node:crypto";
+import { syntheticJpeg } from "../fixtures/exif-builder";
+import { SEED, SEED_PASSWORD } from "../fixtures/seed-ids";
+
+async function login(page: Page, email: string) {
+  await page.goto("/auth/login");
+  await page.getByLabel("E-mail").fill(email);
+  await page.getByLabel("Parolă").fill(SEED_PASSWORD);
+  await page.getByRole("button", { name: "Intră în cont" }).click();
+  await expect(page).toHaveURL(/\/account$/);
+}
+async function token(api: APIRequestContext, email: string) {
+  const result = await api.post("/api/v1/auth/login", { data: { email, password: SEED_PASSWORD } });
+  expect(result.ok()).toBe(true);
+  return ((await result.json()) as { accessToken: string }).accessToken;
+}
+
+test("festival entry works at a mobile viewport", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await page.getByLabel("Linkul sau codul festivalului").fill("festival-a");
+  await page.getByRole("button", { name: "Deschide festivalul" }).click();
+  await expect(page.getByRole("heading", { name: "Festival A (seed)" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Încarcă fotografii" })).toBeVisible();
+  await page.goto("/f/nonexistent-festival");
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("Resursa nu este disponibilă.");
+});
+
+test("organizer can sign in, reopen a workspace and sign out", async ({ page }) => {
+  await login(page, SEED.emails.organizerA);
+  await page.getByRole("link", { name: "Organizator →" }).click();
+  await expect(page.getByRole("heading", { name: "Festivaluri" })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Festival A (seed)" })).toBeVisible();
+  await page.goto("/account");
+  await page.getByRole("button", { name: "Ieși din cont" }).click();
+  await expect(page).toHaveURL(/\/$/);
+  await page.goto("/organizer");
+  await expect(page.getByRole("link", { name: "Autentificare" })).toBeVisible();
+});
+
+test("guest upload, moderation and artist favorites use the real stack", async ({
+  page,
+  browser,
+  request,
+}) => {
+  test.setTimeout(85_000);
+  const organizer = await token(request, SEED.emails.organizerA);
+  const admin = await token(request, SEED.emails.superadmin);
+  const slug = `e2e-${randomUUID().slice(0, 8)}`;
+  const now = Date.now();
+  const created = await request.post("/api/v1/festivals", {
+    headers: { authorization: `Bearer ${admin}` },
+    data: {
+      name: "Festival E2E",
+      slug,
+      timezone: "UTC",
+      startsAt: new Date(now - 3600000).toISOString(),
+      endsAt: new Date(now + 3600000).toISOString(),
+      organizerUserId: SEED.users.organizerA,
+    },
+  });
+  expect(created.status()).toBe(201);
+  const { id } = (await created.json()) as { id: string };
+  const headers = { authorization: `Bearer ${organizer}` };
+  const zone = await request.post(`/api/v1/festivals/${id}/zones`, {
+    headers,
+    data: {
+      kind: "FESTIVAL_BOUNDARY",
+      name: "Festival",
+      geometry: {
+        type: "Polygon",
+        coordinates: [
+          [
+            [26, 44.3],
+            [26.2, 44.3],
+            [26.2, 44.5],
+            [26, 44.5],
+            [26, 44.3],
+          ],
+        ],
+      },
+    },
+  });
+  expect(zone.ok()).toBe(true);
+  const stageZone = await request.post(`/api/v1/festivals/${id}/zones`, {
+    headers,
+    data: {
+      kind: "STAGE",
+      name: "Scenă",
+      geometry: {
+        type: "Polygon",
+        coordinates: [
+          [
+            [26.08, 44.38],
+            [26.12, 44.38],
+            [26.12, 44.42],
+            [26.08, 44.42],
+            [26.08, 44.38],
+          ],
+        ],
+      },
+    },
+  });
+  expect(stageZone.ok()).toBe(true);
+  const stage = await request.post(`/api/v1/festivals/${id}/stages`, {
+    headers,
+    data: { name: "Scena test", zoneId: ((await stageZone.json()) as { id: string }).id },
+  });
+  expect(stage.ok()).toBe(true);
+  const artist = await request.post(`/api/v1/festivals/${id}/artists`, {
+    headers,
+    data: { name: "Artist E2E" },
+  });
+  expect(artist.ok()).toBe(true);
+  const { artistId } = (await artist.json()) as { artistId: string };
+  const performance = await request.post(`/api/v1/festivals/${id}/performances`, {
+    headers,
+    data: {
+      stageId: ((await stage.json()) as { id: string }).id,
+      artistId,
+      startsAt: new Date(now - 900000).toISOString(),
+      endsAt: new Date(now + 900000).toISOString(),
+    },
+  });
+  expect(performance.ok()).toBe(true);
+  const invite = await request.post(`/api/v1/festivals/${id}/invitations`, {
+    headers,
+    data: { email: SEED.emails.artistA, role: "ARTIST", artistId },
+  });
+  expect(invite.ok()).toBe(true);
+  const { invitationToken } = (await invite.json()) as { invitationToken: string };
+  expect((await request.post(`/api/v1/festivals/${id}/publish`, { headers })).ok()).toBe(true);
+  await page.goto(`/f/${slug}/upload`);
+  const exif = {
+    dateTimeOriginal: new Date(now).toISOString().slice(0, 19).replace("T", " "),
+    offsetTimeOriginal: "+00:00",
+  };
+  const images = await Promise.all(
+    [
+      { name: "needs-review.jpg", gps: undefined },
+      { name: "inside.jpg", gps: { longitude: 26.1, latitude: 44.4 } },
+      { name: "outside.jpg", gps: { longitude: 25.5, latitude: 44.4 } },
+    ].map(async ({ name, gps }, index) => ({
+      name,
+      mimeType: "image/jpeg",
+      buffer: Buffer.from(await syntheticJpeg({ seed: (now % 10000) + index, exif: { ...exif, gps } })),
+    })),
+  );
+  await page.getByLabel("Fotografii JPEG, PNG sau WebP").setInputFiles(images);
+  await page.getByLabel("Permit publicarea").check();
+  await page.getByLabel("Am dreptul să încarc").check();
+  await page.getByRole("button", { name: "Încarcă fotografiile" }).click();
+  await page.getByRole("link", { name: "Vezi starea pozelor" }).click();
+  await expect(page.getByText("În moderare", { exact: true })).toBeVisible({ timeout: 25_000 });
+  await expect(page.getByText("Respins", { exact: true })).toBeVisible({ timeout: 25_000 });
+  await expect(page.getByText("Aprobat", { exact: true })).toHaveCount(1);
+  const context = await browser.newContext();
+  try {
+    const review = await context.newPage();
+    await login(review, SEED.emails.organizerA);
+    await review.goto(`/organizer/festivals/${id}/moderation`);
+    await review.getByText("Acțiuni de moderare", { exact: true }).click();
+    review.once("dialog", (dialog) => dialog.accept());
+    await review.getByRole("button", { name: "Aprobă", exact: true }).click();
+    await page.getByRole("button", { name: "Actualizează" }).click();
+    await expect(page.getByText("Aprobat", { exact: true })).toHaveCount(2, { timeout: 18_000 });
+  } finally {
+    await context.close();
+  }
+  const artistContext = await browser.newContext();
+  try {
+    const portal = await artistContext.newPage();
+    await login(portal, SEED.emails.artistA);
+    await portal.goto(`/invite#token=${encodeURIComponent(invitationToken)}`);
+    await portal.getByRole("button", { name: "Acceptă invitația" }).click();
+    await expect(portal.getByRole("link", { name: "Deschide contul" })).toBeVisible();
+    const { id: slotId } = (await performance.json()) as { id: string };
+    await portal.goto(`/artist/performances/${slotId}?artist=${artistId}`);
+    const photo = portal
+      .locator(".rows .panel")
+      .filter({ has: portal.getByRole("img", { name: "Fotografie de la spectacol" }) })
+      .first();
+    await photo.getByRole("button", { name: "Adaugă la favorite" }).click();
+    await expect(photo.getByRole("button", { name: "Elimină din favorite" })).toBeVisible();
+    await photo.getByText("Publicare", { exact: true }).click();
+    portal.once("dialog", (dialog) => dialog.accept());
+    await photo.getByRole("button", { name: "Publică", exact: true }).click();
+    await expect(photo.getByText("Operațiune finalizată.").last()).toBeVisible();
+  } finally {
+    await artistContext.close();
+  }
+});
+
+test("platform admin creates a festival and can see it in the directory", async ({ page }) => {
+  await login(page, SEED.emails.superadmin);
+  await page.getByRole("link", { name: "Administrare platformă" }).click();
+  const form = page.getByRole("heading", { name: "Adaugă un festival" }).locator("..");
+  const slug = `e2e-admin-${randomUUID().slice(0, 8)}`;
+  await form.getByLabel("Denumire").fill(slug);
+  await form.getByLabel("Cod public").fill(slug);
+  await form.getByLabel("Fus orar IANA").fill("UTC");
+  await form.getByLabel("Început (ora locală a browserului)").fill("2027-06-10T12:00");
+  await form.getByLabel("Final (ora locală a browserului)").fill("2027-06-11T12:00");
+  await form.getByLabel("ID-ul contului organizatorului").fill(SEED.users.organizerA);
+  await form.getByRole("button", { name: "Creează festivalul" }).click();
+  await expect(page.getByRole("heading", { name: slug, exact: true })).toBeVisible();
+});
+
+test("brand owner publishes a challenge and redeems the earned reward", async ({
+  page,
+  browser,
+  request,
+}) => {
+  test.setTimeout(100_000);
+  const now = Date.now();
+  const admin = await token(request, SEED.emails.superadmin);
+  const organizer = await token(request, SEED.emails.organizerA);
+  const slug = `e2e-challenge-${randomUUID().slice(0, 8)}`;
+  const response = await request.post("/api/v1/festivals", {
+    headers: { authorization: `Bearer ${admin}` },
+    data: {
+      name: "Festival Challenge E2E",
+      slug,
+      timezone: "UTC",
+      startsAt: new Date(now - 7200000).toISOString(),
+      endsAt: new Date(now + 7200000).toISOString(),
+      organizerUserId: SEED.users.organizerA,
+    },
+  });
+  expect(response.status()).toBe(201);
+  const { id } = (await response.json()) as { id: string };
+  expect(
+    (
+      await request.post(`/api/v1/festivals/${id}/publish`, {
+        headers: { authorization: `Bearer ${organizer}` },
+      })
+    ).ok(),
+  ).toBe(true);
+  await login(page, SEED.emails.organizerA);
+  await page.goto(`/organizer/festivals/${id}/partners`);
+  const name = `Brand E2E ${randomUUID().slice(0, 8)}`;
+  const form = page.getByRole("heading", { name: "Adaugă un brand" }).locator("..");
+  await form.getByLabel("Denumire").fill(name);
+  await form.getByLabel("Cod brand").fill(name.toLowerCase().replaceAll(" ", "-"));
+  await form.getByRole("button", { name: "Adaugă brandul" }).click();
+  const brand = page.locator(".rows .panel").filter({ hasText: name }).first();
+  await expect(brand).toBeVisible();
+  const href = await brand.getByRole("link", { name: "Spațiu brand" }).getAttribute("href");
+  expect(href).toMatch(/^\/brand\//);
+  await page.goto(`${href ?? ""}/settings`);
+  const invite = page.getByRole("heading", { name: "Invită un membru" }).locator("..");
+  await invite.getByLabel("E-mail").fill(SEED.emails.brandA);
+  await invite.getByLabel("Rol").selectOption("OWNER");
+  const responsePromise = page.waitForResponse(
+    (item) => item.url().endsWith("/invitations") && item.request().method() === "POST",
+  );
+  await invite.getByRole("button", { name: "Creează invitația" }).click();
+  const invited = await responsePromise;
+  expect(invited.status()).toBe(201);
+  const { invitationToken } = (await invited.json()) as { invitationToken: string };
+  const ctx = await browser.newContext({ timezoneId: "UTC" });
+  try {
+    const owner = await ctx.newPage();
+    await login(owner, SEED.emails.brandA);
+    await owner.goto(`/invite#token=${encodeURIComponent(invitationToken)}`);
+    await owner.getByRole("button", { name: "Acceptă invitația" }).click();
+    await expect(owner.getByRole("link", { name: "Deschide contul" })).toBeVisible();
+    await owner.goto(`${href ?? ""}/challenges`);
+    await owner.getByRole("button", { name: "Încarcă șabloanele" }).click();
+    await expect(owner.getByRole("combobox", { name: "Șablon", exact: true })).toBeVisible();
+    const draft = owner.getByRole("heading", { name: "Provocare nouă" }).locator("..");
+    const title = `Provocare ${slug}`;
+    await draft.getByLabel("ID festival").fill(id);
+    await draft.getByLabel("Titlu", { exact: true }).fill(title);
+    await draft.getByLabel("Cod public").fill(slug);
+    await draft.getByLabel("Descriere", { exact: true }).fill("Încarcă o fotografie de la festival.");
+    await draft
+      .getByLabel("Început (ora browserului)")
+      .fill(new Date(now - 3600000).toISOString().slice(0, 16));
+    await draft
+      .getByLabel("Final (ora browserului)")
+      .fill(new Date(now + 3600000).toISOString().slice(0, 16));
+    await draft.getByLabel("Politica locației").selectOption("NOT_REQUIRED");
+    await draft.getByLabel("Tipul regulii").selectOption("capture_time_window");
+    await draft.getByRole("button", { name: "Adaugă regula" }).click();
+    await draft.getByRole("button", { name: "Creează o ciornă" }).click();
+    const card = owner.locator(".rows .panel").filter({ hasText: title }).first();
+    await expect(card).toBeVisible();
+    await card.getByRole("link", { name: "Deschide" }).click();
+    const reward = owner.getByRole("heading", { name: "Recompensă", exact: true }).locator("..");
+    const rewardTitle = `Bilet ${slug}`;
+    await reward.getByLabel("Titlu", { exact: true }).fill(rewardTitle);
+    await reward.getByLabel("Stoc total").fill("2");
+    await reward.getByRole("button", { name: "Salvează recompensa" }).click();
+    await expect(reward.getByText("Operațiune finalizată.")).toBeVisible();
+    const transition = owner.getByRole("heading", { name: "Publicare și reguli" }).locator("..");
+    await transition.getByRole("combobox", { name: "Stare", exact: true }).selectOption("ACTIVE");
+    await transition.getByRole("button", { name: "Schimbă starea" }).click();
+    await expect(transition.getByText("Operațiune finalizată.")).toBeVisible();
+
+    const fanContext = await browser.newContext({ timezoneId: "UTC" });
+    try {
+      const fan = await fanContext.newPage();
+      await login(fan, SEED.emails.fan);
+      await fan.goto(`/f/${slug}/challenges`);
+      await expect(fan.getByRole("heading", { name: title, exact: true })).toBeVisible({ timeout: 15_000 });
+      await fan.getByRole("link", { name: "Vezi provocarea" }).click({ timeout: 12_000 });
+      await fan.getByLabel("Alege fotografia").setInputFiles({
+        name: "entry.jpg",
+        mimeType: "image/jpeg",
+        buffer: Buffer.from(
+          await syntheticJpeg({
+            seed: now % 9999,
+            exif: {
+              dateTimeOriginal: new Date(now).toISOString().slice(0, 19).replace("T", " "),
+              offsetTimeOriginal: "+00:00",
+            },
+          }),
+        ),
+      });
+      await fan.getByLabel("Accept verificarea fotografiei").check();
+      await fan.getByRole("button", { name: "Trimite fotografia" }).click();
+      await expect(fan).toHaveURL(/\/account\/submissions\//);
+      await expect(fan.getByText("allocated", { exact: true })).toBeVisible({ timeout: 25_000 });
+      await fan.getByRole("link", { name: "Vezi recompensele" }).click();
+      const code = await fan
+        .getByRole("heading", { name: rewardTitle, exact: true })
+        .locator("..")
+        .locator(".code")
+        .innerText();
+      await owner.goto(`${href ?? ""}/redeem`);
+      await owner.getByLabel("Codul recompensei").fill(code);
+      owner.once("dialog", (dialog) => dialog.accept());
+      await owner.getByRole("button", { name: "Revendică recompensa" }).click();
+      await expect(owner.getByText("Operațiune finalizată.")).toBeVisible();
+      owner.once("dialog", (dialog) => dialog.accept());
+      await owner.getByRole("button", { name: "Revendică recompensa" }).click();
+      await expect(owner.getByRole("main").getByRole("alert")).toBeVisible();
+      await owner.goto(`${href ?? ""}/reports`);
+      await owner.getByLabel("Format").selectOption("REPORT_CSV");
+      await owner.getByLabel("ID festival").fill(id);
+      await owner.getByRole("button", { name: "Solicită exportul" }).click();
+      await owner.getByRole("button", { name: "Vezi exportul" }).first().click();
+      await expect(owner.getByRole("link", { name: "Descarcă exportul" })).toBeVisible({ timeout: 25_000 });
+    } finally {
+      await fanContext.close().catch(() => undefined);
+    }
+  } finally {
+    await ctx.close().catch(() => undefined);
+  }
+});

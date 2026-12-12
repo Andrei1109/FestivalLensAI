@@ -1,0 +1,3409 @@
+{
+  "info": {
+    "name": "FestivalLens API — end to end",
+    "description": "Full flow: accounts → festival → guest photos (AI) → artist portal → brand + challenge → submissions (AI) → rewards → analytics. See postman/README.md. Run with the Collection Runner.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "00 Setup",
+      "item": [
+        {
+          "name": "Health",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// A fresh run id per run keeps accounts, slugs and brands unique.",
+                  "pm.collectionVariables.set(\"runId\", Date.now().toString(36));",
+                  "for (const who of [\"organizer\", \"artist\", \"brand\", \"fan\", \"fan2\"]) pm.collectionVariables.set(who + \"Email\", \"pm.\" + who + \".\" + pm.collectionVariables.get(\"runId\") + \"@\" + pm.environment.get(\"emailDomain\"));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([200]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/health"
+          }
+        },
+        {
+          "name": "Ready",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([200]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/ready"
+          }
+        },
+        {
+          "name": "Login platform admin",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([200]));",
+                  "const b = pm.response.json();",
+                  "pm.collectionVariables.set(\"adminToken\", b.accessToken);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{superadminEmail}}\",\n  \"password\": \"{{superadminPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/auth/login",
+            "description": "The platform admin flag is set only in the database (ADR-002)."
+          }
+        }
+      ]
+    },
+    {
+      "name": "01 Accounts",
+      "item": [
+        {
+          "name": "Register organizer",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"registered and signed in (disable 'Confirm email' in Supabase Auth if this is 202)\", () => pm.expect(pm.response.code, pm.response.text()).to.eql(201));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{organizerEmail}}\",\n  \"password\": \"{{testPassword}}\",\n  \"displayName\": \"Postman organizer\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/auth/register"
+          }
+        },
+        {
+          "name": "Login organizer",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([200]));",
+                  "const b = pm.response.json();",
+                  "pm.collectionVariables.set(\"organizerToken\", b.accessToken);",
+                  "pm.collectionVariables.set(\"organizerUserId\", b.user.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{organizerEmail}}\",\n  \"password\": \"{{testPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/auth/login"
+          }
+        },
+        {
+          "name": "Register artist",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"registered and signed in (disable 'Confirm email' in Supabase Auth if this is 202)\", () => pm.expect(pm.response.code, pm.response.text()).to.eql(201));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{artistEmail}}\",\n  \"password\": \"{{testPassword}}\",\n  \"displayName\": \"Postman artist\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/auth/register"
+          }
+        },
+        {
+          "name": "Login artist",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([200]));",
+                  "const b = pm.response.json();",
+                  "pm.collectionVariables.set(\"artistToken\", b.accessToken);",
+                  "pm.collectionVariables.set(\"artistUserId\", b.user.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{artistEmail}}\",\n  \"password\": \"{{testPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/auth/login"
+          }
+        },
+        {
+          "name": "Register brand",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"registered and signed in (disable 'Confirm email' in Supabase Auth if this is 202)\", () => pm.expect(pm.response.code, pm.response.text()).to.eql(201));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{brandEmail}}\",\n  \"password\": \"{{testPassword}}\",\n  \"displayName\": \"Postman brand\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/auth/register"
+          }
+        },
+        {
+          "name": "Login brand",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([200]));",
+                  "const b = pm.response.json();",
+                  "pm.collectionVariables.set(\"brandToken\", b.accessToken);",
+                  "pm.collectionVariables.set(\"brandUserId\", b.user.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{brandEmail}}\",\n  \"password\": \"{{testPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/auth/login"
+          }
+        },
+        {
+          "name": "Register fan",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"registered and signed in (disable 'Confirm email' in Supabase Auth if this is 202)\", () => pm.expect(pm.response.code, pm.response.text()).to.eql(201));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{fanEmail}}\",\n  \"password\": \"{{testPassword}}\",\n  \"displayName\": \"Postman fan\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/auth/register"
+          }
+        },
+        {
+          "name": "Login fan",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([200]));",
+                  "const b = pm.response.json();",
+                  "pm.collectionVariables.set(\"fanToken\", b.accessToken);",
+                  "pm.collectionVariables.set(\"fanUserId\", b.user.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{fanEmail}}\",\n  \"password\": \"{{testPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/auth/login"
+          }
+        },
+        {
+          "name": "Register fan2",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"registered and signed in (disable 'Confirm email' in Supabase Auth if this is 202)\", () => pm.expect(pm.response.code, pm.response.text()).to.eql(201));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{fan2Email}}\",\n  \"password\": \"{{testPassword}}\",\n  \"displayName\": \"Postman fan2\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/auth/register"
+          }
+        },
+        {
+          "name": "Login fan2",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([200]));",
+                  "const b = pm.response.json();",
+                  "pm.collectionVariables.set(\"fan2Token\", b.accessToken);",
+                  "pm.collectionVariables.set(\"fan2UserId\", b.user.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{fan2Email}}\",\n  \"password\": \"{{testPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/auth/login"
+          }
+        }
+      ]
+    },
+    {
+      "name": "02 Festival",
+      "item": [
+        {
+          "name": "Create festival (platform admin)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set(\"festivalSlug\", \"postman-\" + pm.collectionVariables.get(\"runId\"));",
+                  "pm.collectionVariables.set(\"festivalStart\", new Date(Date.now() - 24 * 3600e3).toISOString());",
+                  "pm.collectionVariables.set(\"festivalEnd\", new Date(Date.now() + 48 * 3600e3).toISOString());",
+                  "pm.collectionVariables.set(\"perfStart\", new Date(Date.now() - 2 * 3600e3).toISOString());",
+                  "pm.collectionVariables.set(\"perfEnd\", new Date(Date.now() + 2 * 3600e3).toISOString());",
+                  "pm.collectionVariables.set(\"challengeStart\", new Date(Date.now() - 3600e3).toISOString());",
+                  "pm.collectionVariables.set(\"challengeEnd\", new Date(Date.now() + 24 * 3600e3).toISOString());",
+                  "pm.collectionVariables.set(\"today\", new Date().toISOString().slice(0, 10));",
+                  "pm.collectionVariables.set(\"festivalStartEnc\", encodeURIComponent(pm.collectionVariables.get(\"festivalStart\")));",
+                  "pm.collectionVariables.set(\"festivalEndEnc\", encodeURIComponent(pm.collectionVariables.get(\"festivalEnd\")));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 201\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([201]));",
+                  "const b = pm.response.json();",
+                  "pm.collectionVariables.set(\"festivalId\", b.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Postman Fest {{runId}}\",\n  \"slug\": \"{{festivalSlug}}\",\n  \"timezone\": \"Europe/Bucharest\",\n  \"startsAt\": \"{{festivalStart}}\",\n  \"endsAt\": \"{{festivalEnd}}\",\n  \"organizerUserId\": \"{{organizerUserId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/festivals"
+          }
+        },
+        {
+          "name": "Get festival (organizer)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([200]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{organizerToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/festivals/{{festivalId}}"
+          }
+        },
+        {
+          "name": "Zone: festival boundary",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 201\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([201]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{organizerToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"kind\": \"FESTIVAL_BOUNDARY\",\n  \"name\": \"Festival site\",\n  \"geometry\": {\n    \"type\": \"Polygon\",\n    \"coordinates\": [\n      [\n        [\n          26.08,\n          44.4\n        ],\n        [\n          26.13,\n          44.4\n        ],\n        [\n          26.13,\n          44.45\n        ],\n        [\n          26.08,\n          44.45\n        ],\n        [\n          26.08,\n          44.4\n        ]\n      ]\n    ]\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/festivals/{{festivalId}}/zones"
+          }
+        },
+        {
+          "name": "Zone: main stage",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 201\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([201]));",
+                  "const b = pm.response.json();",
+                  "pm.collectionVariables.set(\"stageZoneId\", b.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{organizerToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"kind\": \"STAGE\",\n  \"name\": \"Main stage area\",\n  \"geometry\": {\n    \"type\": \"Polygon\",\n    \"coordinates\": [\n      [\n        [\n          26.085,\n          44.405\n        ],\n        [\n          26.095,\n          44.405\n        ],\n        [\n          26.095,\n          44.415\n        ],\n        [\n          26.085,\n          44.415\n        ],\n        [\n          26.085,\n          44.405\n        ]\n      ]\n    ]\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/festivals/{{festivalId}}/zones"
+          }
+        },
+        {
+          "name": "Zone: brand booth",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 201\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([201]));",
+                  "const b = pm.response.json();",
+                  "pm.collectionVariables.set(\"boothZoneId\", b.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{organizerToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"kind\": \"EXTERNAL\",\n  \"name\": \"Brand booth\",\n  \"geometry\": {\n    \"type\": \"Polygon\",\n    \"coordinates\": [\n      [\n        [\n          26.1,\n          44.42\n        ],\n        [\n          26.105,\n          44.42\n        ],\n        [\n          26.105,\n          44.425\n        ],\n        [\n          26.1,\n          44.425\n        ],\n        [\n          26.1,\n          44.42\n        ]\n      ]\n    ]\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/festivals/{{festivalId}}/zones"
+          }
+        },
+        {
+          "name": "Create stage",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 201\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([201]));",
+                  "const b = pm.response.json();",
+                  "pm.collectionVariables.set(\"stageId\", b.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{organizerToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Main Stage\",\n  \"zoneId\": \"{{stageZoneId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/festivals/{{festivalId}}/stages"
+          }
+        },
+        {
+          "name": "Create artist",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 201\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([201]));",
+                  "const b = pm.response.json();",
+                  "pm.collectionVariables.set(\"artistId\", b.artistId);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{organizerToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"The Synthetic Band\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/festivals/{{festivalId}}/artists"
+          }
+        },
+        {
+          "name": "Create performance (now ± 2h)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 201\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([201]));",
+                  "const b = pm.response.json();",
+                  "pm.collectionVariables.set(\"performanceId\", b.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{organizerToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"stageId\": \"{{stageId}}\",\n  \"artistId\": \"{{artistId}}\",\n  \"startsAt\": \"{{perfStart}}\",\n  \"endsAt\": \"{{perfEnd}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/festivals/{{festivalId}}/performances"
+          }
+        },
+        {
+          "name": "Publish festival",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([200]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{organizerToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/festivals/{{festivalId}}/publish"
+          }
+        },
+        {
+          "name": "Public festival page",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([200]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/public/festivals/{{festivalSlug}}"
+          }
+        },
+        {
+          "name": "Festival QR (svg)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([200]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{organizerToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/festivals/{{festivalId}}/qr?format=svg"
+          }
+        },
+        {
+          "name": "Invite artist account",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 201\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([201]));",
+                  "const b = pm.response.json();",
+                  "pm.collectionVariables.set(\"artistInvitation\", b.invitationToken);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{organizerToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{artistEmail}}\",\n  \"role\": \"ARTIST\",\n  \"artistId\": \"{{artistId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/festivals/{{festivalId}}/invitations"
+          }
+        },
+        {
+          "name": "Accept invitation (artist)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([200]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{artistToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"token\": \"{{artistInvitation}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/invitations/accept"
+          }
+        },
+        {
+          "name": "Members (organizer)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([200]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{organizerToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/festivals/{{festivalId}}/members"
+          }
+        }
+      ]
+    },
+    {
+      "name": "03 Photos (guest upload + AI validation)",
+      "description": "Requires the Inngest dev server (pnpm jobs:dev). With IMAGE_VALIDATION_PROVIDER=openai the AI check is real.",
+      "item": [
+        {
+          "name": "Guest session",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 201\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([201]));",
+                  "const b = pm.response.json();",
+                  "pm.collectionVariables.set(\"guestToken\", b.token);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/festivals/{{festivalId}}/guest-sessions"
+          }
+        },
+        {
+          "name": "Init upload (2 photos)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["// Declared sizes only need to be >= the real files (limit 25 MiB)."]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 201\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([201]));",
+                  "const b = pm.response.json();",
+                  "pm.collectionVariables.set(\"uploadId\", b.uploadId);",
+                  "pm.collectionVariables.set(\"photo1Id\", b.items[0].photoId);",
+                  "pm.collectionVariables.set(\"photo1Url\", b.items[0].upload.url);",
+                  "pm.collectionVariables.set(\"photo1Type\", b.items[0].upload.headers[\"content-type\"]);",
+                  "pm.collectionVariables.set(\"photo2Id\", b.items[1].photoId);",
+                  "pm.collectionVariables.set(\"photo2Url\", b.items[1].upload.url);",
+                  "pm.collectionVariables.set(\"photo2Type\", b.items[1].upload.headers[\"content-type\"]);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Guest-Session",
+                "value": "{{guestToken}}"
+              },
+              {
+                "key": "idempotency-key",
+                "value": "{{$guid}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"files\": [\n    {\n      \"contentType\": \"image/jpeg\",\n      \"sizeBytes\": 5000000\n    },\n    {\n      \"contentType\": \"image/jpeg\",\n      \"sizeBytes\": 5000000\n    }\n  ],\n  \"termsAccepted\": true,\n  \"termsVersion\": \"{{termsVersion}}\",\n  \"allowArtistPublication\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/festivals/{{festivalId}}/photos/uploads"
+          }
+        },
+        {
+          "name": "PUT photo 1 (at the stage)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200 or 201\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([200,201]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "content-type",
+                "value": "{{photo1Type}}"
+              },
+              {
+                "key": "x-upsert",
+                "value": "false"
+              }
+            ],
+            "body": {
+              "mode": "file",
+              "file": {
+                "src": "festival-photo.jpg"
+              }
+            },
+            "url": "{{photo1Url}}",
+            "description": "Direct upload to Supabase Storage with the signed URL (no API token)."
+          }
+        },
+        {
+          "name": "PUT photo 2 (outside the festival)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200 or 201\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([200,201]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "content-type",
+                "value": "{{photo2Type}}"
+              },
+              {
+                "key": "x-upsert",
+                "value": "false"
+              }
+            ],
+            "body": {
+              "mode": "file",
+              "file": {
+                "src": "outside-photo.jpg"
+              }
+            },
+            "url": "{{photo2Url}}",
+            "description": "Direct upload to Supabase Storage with the signed URL (no API token)."
+          }
+        },
+        {
+          "name": "Complete upload",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200 or 202\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([200,202]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Guest-Session",
+                "value": "{{guestToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/festivals/{{festivalId}}/photos/uploads/{{uploadId}}/complete"
+          }
+        },
+        {
+          "name": "Poll photo 1 status",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const b = pm.response.json();",
+                  "const key = \"poll_\" + pm.info.requestId; const n = Number(pm.collectionVariables.get(key) || 0);",
+                  "if (!(b.processingStatus === \"COMPLETED\" || b.processingStatus === \"FAILED\") && n < 30) {",
+                  "  pm.collectionVariables.set(key, n + 1);",
+                  "  setTimeout(() => {}, 2000);",
+                  "  pm.execution.setNextRequest(pm.info.requestName);",
+                  "} else {",
+                  "  pm.collectionVariables.unset(key);",
+                  "  pm.test(\"photo 1 processed\", () => pm.expect(b.processingStatus).to.eql(\"COMPLETED\"));",
+                  "  console.log(\"photo 1:\", b.moderationStatus, JSON.stringify(b.checks));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Guest-Session",
+                "value": "{{guestToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/festivals/{{festivalId}}/photos/{{photo1Id}}/status"
+          }
+        },
+        {
+          "name": "Poll photo 2 status (expect rejected: outside)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const b = pm.response.json();",
+                  "const key = \"poll_\" + pm.info.requestId; const n = Number(pm.collectionVariables.get(key) || 0);",
+                  "if (!(b.processingStatus === \"COMPLETED\" || b.processingStatus === \"FAILED\") && n < 30) {",
+                  "  pm.collectionVariables.set(key, n + 1);",
+                  "  setTimeout(() => {}, 2000);",
+                  "  pm.execution.setNextRequest(pm.info.requestName);",
+                  "} else {",
+                  "  pm.collectionVariables.unset(key);",
+                  "  pm.test(\"photo 2 rejected or in review\", () => pm.expect(b.moderationStatus).to.be.oneOf([\"REJECTED\", \"MANUAL_REVIEW\"]));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Guest-Session",
+                "value": "{{guestToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/festivals/{{festivalId}}/photos/{{photo2Id}}/status"
+          }
+        },
+        {
+          "name": "My photos (guest)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([200]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Guest-Session",
+                "value": "{{guestToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/festivals/{{festivalId}}/photos/mine"
+          }
+        },
+        {
+          "name": "Moderation queue (organizer)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([200]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{organizerToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/organizer/festivals/{{festivalId}}/moderation"
+          }
+        },
+        {
+          "name": "Approve photo 1 (organizer)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([200]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{organizerToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Postman E2E\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/organizer/festivals/{{festivalId}}/photos/{{photo1Id}}/approve"
+          }
+        },
+        {
+          "name": "Organizer photos",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([200]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{organizerToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/organizer/festivals/{{festivalId}}/photos"
+          }
+        },
+        {
+          "name": "Gallery (organizer)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([200]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{organizerToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/festivals/{{festivalId}}/gallery"
+          }
+        },
+        {
+          "name": "Download photo 1 (organizer)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([200]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{organizerToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/festivals/{{festivalId}}/photos/{{photo1Id}}/download"
+          }
+        }
+      ]
+    },
+    {
+      "name": "04 Artist portal",
+      "item": [
+        {
+          "name": "My performances",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([200]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{artistToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/artists/me/performances"
+          }
+        },
+        {
+          "name": "Photos of my performance",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([200]));",
+                  "const b = pm.response.json();",
+                  "console.log(\"matched photos:\", (b.items || []).length);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{artistToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/artists/me/performances/{{performanceId}}/photos"
+          }
+        },
+        {
+          "name": "Add favorite",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200 or 201 or 204 or 404\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([200,201,204,404]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{artistToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/artists/me/favorites/{{photo1Id}}",
+            "description": "404 when photo 1 was not matched to the performance (e.g. AI or GPS check failed)."
+          }
+        },
+        {
+          "name": "Publish photo",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200 or 201 or 404\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([200,201,404]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{artistToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/artists/me/photos/{{photo1Id}}/publish"
+          }
+        },
+        {
+          "name": "Download photo (artist)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200 or 404\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([200,404]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{artistToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/artists/me/photos/{{photo1Id}}/download"
+          }
+        }
+      ]
+    },
+    {
+      "name": "05 Brand and challenge",
+      "item": [
+        {
+          "name": "Create brand (organizer)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 201\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([201]));",
+                  "const b = pm.response.json();",
+                  "pm.collectionVariables.set(\"brandId\", b.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{organizerToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"{{brandName}} {{runId}}\",\n  \"slug\": \"brand-{{runId}}\",\n  \"websiteUrl\": \"https://example.com\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/festivals/{{festivalId}}/brands"
+          }
+        },
+        {
+          "name": "Brand zones (organizer)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([200]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{organizerToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"zoneIds\": [\n    \"{{boothZoneId}}\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/festivals/{{festivalId}}/brands/{{brandId}}/zones"
+          }
+        },
+        {
+          "name": "Invite brand owner",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 201\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([201]));",
+                  "const b = pm.response.json();",
+                  "pm.collectionVariables.set(\"brandInvitation\", b.invitationToken);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{organizerToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{brandEmail}}\",\n  \"brandRole\": \"OWNER\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/brands/{{brandId}}/invitations"
+          }
+        },
+        {
+          "name": "Accept invitation (brand)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([200]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{brandToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"token\": \"{{brandInvitation}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/invitations/accept"
+          }
+        },
+        {
+          "name": "My brands",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([200]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{brandToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/brands/me"
+          }
+        },
+        {
+          "name": "Init logo upload",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 201\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([201]));",
+                  "const b = pm.response.json();",
+                  "pm.collectionVariables.set(\"logoAssetId\", b.assetId);",
+                  "pm.collectionVariables.set(\"logoUrl\", b.upload.url);",
+                  "pm.collectionVariables.set(\"logoType\", b.upload.headers[\"content-type\"]);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{brandToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"kind\": \"LOGO\",\n  \"label\": \"Logo\",\n  \"contentType\": \"image/jpeg\",\n  \"sizeBytes\": 5000000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/brands/{{brandId}}/assets"
+          }
+        },
+        {
+          "name": "PUT logo",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200 or 201\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([200,201]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "content-type",
+                "value": "{{logoType}}"
+              },
+              {
+                "key": "x-upsert",
+                "value": "false"
+              }
+            ],
+            "body": {
+              "mode": "file",
+              "file": {
+                "src": "logo.jpg"
+              }
+            },
+            "url": "{{logoUrl}}",
+            "description": "Direct upload to Supabase Storage with the signed URL (no API token)."
+          }
+        },
+        {
+          "name": "Complete logo upload",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([200]));",
+                  "const b = pm.response.json();",
+                  "pm.test(\"logo READY\", () => pm.expect(b.status).to.eql(\"READY\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{brandToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/brands/{{brandId}}/assets/{{logoAssetId}}/complete"
+          }
+        },
+        {
+          "name": "Challenge templates",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([200]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/challenge-templates"
+          }
+        },
+        {
+          "name": "Create challenge",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 201\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([201]));",
+                  "const b = pm.response.json();",
+                  "pm.collectionVariables.set(\"challengeId\", b.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{brandToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"festivalId\": \"{{festivalId}}\",\n  \"title\": \"Photo at the {{brandName}} booth\",\n  \"slug\": \"booth-{{runId}}\",\n  \"description\": \"Take a photo at the {{brandName}} booth.\",\n  \"startsAt\": \"{{challengeStart}}\",\n  \"endsAt\": \"{{challengeEnd}}\",\n  \"gpsPolicy\": \"REQUIRED\",\n  \"rules\": [\n    {\n      \"id\": \"booth\",\n      \"type\": \"required_zone\",\n      \"zoneIds\": [\n        \"{{boothZoneId}}\"\n      ],\n      \"required\": true\n    },\n    {\n      \"id\": \"time\",\n      \"type\": \"capture_time_window\",\n      \"required\": true\n    },\n    {\n      \"id\": \"scene\",\n      \"type\": \"visual_context\",\n      \"description\": \"{{challengeVisualRequirement}}\",\n      \"required\": true\n    },\n    {\n      \"id\": \"logo\",\n      \"type\": \"required_logo\",\n      \"brandName\": \"{{brandName}}\",\n      \"referenceAssetIds\": [\n        \"{{logoAssetId}}\"\n      ],\n      \"required\": false\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/brands/{{brandId}}/challenges"
+          }
+        },
+        {
+          "name": "Set reward",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([200]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{brandToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Free drink\",\n  \"totalQuantity\": 10,\n  \"redemptionLocation\": \"{{brandName}} booth\",\n  \"allocationTtlHours\": 48\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/challenges/{{challengeId}}/reward"
+          }
+        },
+        {
+          "name": "Activate challenge",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([200]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{brandToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"ACTIVE\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/challenges/{{challengeId}}/status"
+          }
+        },
+        {
+          "name": "Get challenge",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([200]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{brandToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/challenges/{{challengeId}}"
+          }
+        },
+        {
+          "name": "Public challenges",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([200]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/public/festivals/{{festivalSlug}}/challenges"
+          }
+        }
+      ]
+    },
+    {
+      "name": "06 Submissions and rewards",
+      "description": "Requires the Inngest dev server. With IMAGE_VALIDATION_PROVIDER=openai the visual rules are checked by AI.",
+      "item": [
+        {
+          "name": "Fan: create submission",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 201\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([201]));",
+                  "const b = pm.response.json();",
+                  "pm.collectionVariables.set(\"submissionId\", b.submissionId);",
+                  "pm.collectionVariables.set(\"submissionUrl\", b.upload.url);",
+                  "pm.collectionVariables.set(\"submissionType\", b.upload.headers[\"content-type\"]);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{fanToken}}"
+              },
+              {
+                "key": "idempotency-key",
+                "value": "{{$guid}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"contentType\": \"image/jpeg\",\n  \"sizeBytes\": 5000000,\n  \"termsAccepted\": true,\n  \"termsVersion\": \"{{termsVersion}}\",\n  \"sponsorPhotoAccessConsent\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/challenges/{{challengeId}}/submissions"
+          }
+        },
+        {
+          "name": "PUT challenge photo",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200 or 201\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([200,201]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "content-type",
+                "value": "{{submissionType}}"
+              },
+              {
+                "key": "x-upsert",
+                "value": "false"
+              }
+            ],
+            "body": {
+              "mode": "file",
+              "file": {
+                "src": "challenge-photo.jpg"
+              }
+            },
+            "url": "{{submissionUrl}}",
+            "description": "Direct upload to Supabase Storage with the signed URL (no API token)."
+          }
+        },
+        {
+          "name": "Fan: complete submission",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 202\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([202]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{fanToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/submissions/{{submissionId}}/complete"
+          }
+        },
+        {
+          "name": "Fan: poll submission",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const b = pm.response.json();",
+                  "const key = \"poll_\" + pm.info.requestId; const n = Number(pm.collectionVariables.get(key) || 0);",
+                  "if (!(b.processingStatus === \"COMPLETED\" || b.processingStatus === \"FAILED\") && n < 30) {",
+                  "  pm.collectionVariables.set(key, n + 1);",
+                  "  setTimeout(() => {}, 2000);",
+                  "  pm.execution.setNextRequest(pm.info.requestName);",
+                  "} else {",
+                  "  pm.collectionVariables.unset(key);",
+                  "  pm.test(\"submission processed\", () => pm.expect(b.processingStatus).to.eql(\"COMPLETED\"));",
+                  "  pm.collectionVariables.set(\"submissionValidation\", b.validationStatus);",
+                  "  console.log(\"submission:\", b.validationStatus, b.rewardStatus, JSON.stringify(b.rules));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{fanToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/submissions/{{submissionId}}"
+          }
+        },
+        {
+          "name": "Organizer: review queue",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([200]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{organizerToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/organizer/festivals/{{festivalId}}/submissions?status=MANUAL_REVIEW"
+          }
+        },
+        {
+          "name": "Organizer: approve submission (only if in review)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.collectionVariables.get(\"submissionValidation\") !== \"MANUAL_REVIEW\") pm.execution.skipRequest();"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([200]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{organizerToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"decision\": \"APPROVED\",\n  \"reason\": \"Checked manually in Postman\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/organizer/festivals/{{festivalId}}/submissions/{{submissionId}}/review"
+          }
+        },
+        {
+          "name": "Fan: my rewards",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([200]));",
+                  "const b = pm.response.json();",
+                  "const r = (b.items || []).find((x) => x.challenge.id === pm.collectionVariables.get(\"challengeId\"));",
+                  "pm.collectionVariables.set(\"rewardCode\", r && r.code ? r.code : \"\");",
+                  "console.log(\"reward:\", r ? r.status : \"none\");"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{fanToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/me/rewards"
+          }
+        },
+        {
+          "name": "Brand: redeem code",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["if (!pm.collectionVariables.get(\"rewardCode\")) pm.execution.skipRequest();"]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([200]));",
+                  "const b = pm.response.json();",
+                  "pm.test(\"redeemed\", () => pm.expect(b.outcome).to.eql(\"REDEEMED\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{brandToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"{{rewardCode}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/brands/{{brandId}}/rewards/redeem"
+          }
+        },
+        {
+          "name": "Brand: redeem same code again (409)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["if (!pm.collectionVariables.get(\"rewardCode\")) pm.execution.skipRequest();"]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 409\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([409]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{brandToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"{{rewardCode}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/brands/{{brandId}}/rewards/redeem"
+          }
+        },
+        {
+          "name": "Fan 2: submission outside the zone",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 201\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([201]));",
+                  "const b = pm.response.json();",
+                  "pm.collectionVariables.set(\"submission2Id\", b.submissionId);",
+                  "pm.collectionVariables.set(\"submission2Url\", b.upload.url);",
+                  "pm.collectionVariables.set(\"submission2Type\", b.upload.headers[\"content-type\"]);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{fan2Token}}"
+              },
+              {
+                "key": "idempotency-key",
+                "value": "{{$guid}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"contentType\": \"image/jpeg\",\n  \"sizeBytes\": 5000000,\n  \"termsAccepted\": true,\n  \"termsVersion\": \"{{termsVersion}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/challenges/{{challengeId}}/submissions"
+          }
+        },
+        {
+          "name": "PUT outside photo",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200 or 201\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([200,201]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "content-type",
+                "value": "{{submission2Type}}"
+              },
+              {
+                "key": "x-upsert",
+                "value": "false"
+              }
+            ],
+            "body": {
+              "mode": "file",
+              "file": {
+                "src": "outside-photo.jpg"
+              }
+            },
+            "url": "{{submission2Url}}",
+            "description": "Direct upload to Supabase Storage with the signed URL (no API token)."
+          }
+        },
+        {
+          "name": "Fan 2: complete",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 202\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([202]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{fan2Token}}"
+              }
+            ],
+            "url": "{{baseUrl}}/submissions/{{submission2Id}}/complete"
+          }
+        },
+        {
+          "name": "Fan 2: poll (expect REJECTED, OUTSIDE_ZONE)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const b = pm.response.json();",
+                  "const key = \"poll_\" + pm.info.requestId; const n = Number(pm.collectionVariables.get(key) || 0);",
+                  "if (!(b.processingStatus === \"COMPLETED\" || b.processingStatus === \"FAILED\") && n < 30) {",
+                  "  pm.collectionVariables.set(key, n + 1);",
+                  "  setTimeout(() => {}, 2000);",
+                  "  pm.execution.setNextRequest(pm.info.requestName);",
+                  "} else {",
+                  "  pm.collectionVariables.unset(key);",
+                  "  pm.test(\"rejected outside the zone\", () => { pm.expect(b.validationStatus).to.eql(\"REJECTED\"); pm.expect(b.reasonCodes).to.include(\"OUTSIDE_ZONE\"); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{fan2Token}}"
+              }
+            ],
+            "url": "{{baseUrl}}/submissions/{{submission2Id}}"
+          }
+        },
+        {
+          "name": "Brand: sponsor photos",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([200]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{brandToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/challenges/{{challengeId}}/sponsor-photos"
+          }
+        }
+      ]
+    },
+    {
+      "name": "07 Analytics and exports",
+      "item": [
+        {
+          "name": "Organizer: overview",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([200]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{organizerToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/organizer/festivals/{{festivalId}}/stats/overview"
+          }
+        },
+        {
+          "name": "Organizer: photo stats (daily)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([200]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{organizerToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/organizer/festivals/{{festivalId}}/stats/photos?bucket=day&from={{festivalStartEnc}}&to={{festivalEndEnc}}"
+          }
+        },
+        {
+          "name": "Organizer: activity",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([200]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{organizerToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/organizer/festivals/{{festivalId}}/activity"
+          }
+        },
+        {
+          "name": "Organizer: festival challenges",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([200]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{organizerToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/festivals/{{festivalId}}/challenges"
+          }
+        },
+        {
+          "name": "Brand: analytics",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([200]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{brandToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/brands/{{brandId}}/analytics?festivalId={{festivalId}}"
+          }
+        },
+        {
+          "name": "Brand: daily challenge stats",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([200]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{brandToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/challenges/{{challengeId}}/stats/daily?from={{today}}&to={{today}}"
+          }
+        },
+        {
+          "name": "Brand: request CSV export",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 202\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([202]));",
+                  "const b = pm.response.json();",
+                  "pm.collectionVariables.set(\"exportId\", b.exportId);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{brandToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"kind\": \"REPORT_CSV\",\n  \"festivalId\": \"{{festivalId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/brands/{{brandId}}/exports"
+          }
+        },
+        {
+          "name": "Brand: poll export",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const b = pm.response.json();",
+                  "const key = \"poll_\" + pm.info.requestId; const n = Number(pm.collectionVariables.get(key) || 0);",
+                  "if (!(b.status === \"READY\" || b.status === \"FAILED\") && n < 30) {",
+                  "  pm.collectionVariables.set(key, n + 1);",
+                  "  setTimeout(() => {}, 2000);",
+                  "  pm.execution.setNextRequest(pm.info.requestName);",
+                  "} else {",
+                  "  pm.collectionVariables.unset(key);",
+                  "  pm.test(\"export ready\", () => pm.expect(b.status).to.eql(\"READY\"));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{brandToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/brands/{{brandId}}/exports/{{exportId}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "08 Face search (optional)",
+      "description": "Runs only when the environment has faceSearch = on (pnpm postman:run --face). Needs FEATURE_FACE_SEARCH_ENABLED=true, FACE_PROVIDER=opencv and the images face-with-photo.jpg, face-without-photo.jpg and selfie.jpg (pnpm postman:images --face-with ...). Use only faces of people who consented, or generated faces.",
+      "item": [
+        {
+          "name": "Face: init upload (2 photos)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["if (pm.environment.get(\"faceSearch\") !== \"on\") pm.execution.skipRequest();"]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 201\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([201]));",
+                  "const b = pm.response.json();",
+                  "pm.collectionVariables.set(\"faceUploadId\", b.uploadId);",
+                  "pm.collectionVariables.set(\"faceWithId\", b.items[0].photoId);",
+                  "pm.collectionVariables.set(\"faceWithUrl\", b.items[0].upload.url);",
+                  "pm.collectionVariables.set(\"faceWithType\", b.items[0].upload.headers[\"content-type\"]);",
+                  "pm.collectionVariables.set(\"faceWithoutId\", b.items[1].photoId);",
+                  "pm.collectionVariables.set(\"faceWithoutUrl\", b.items[1].upload.url);",
+                  "pm.collectionVariables.set(\"faceWithoutType\", b.items[1].upload.headers[\"content-type\"]);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Guest-Session",
+                "value": "{{guestToken}}"
+              },
+              {
+                "key": "idempotency-key",
+                "value": "{{$guid}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"files\": [\n    {\n      \"contentType\": \"image/jpeg\",\n      \"sizeBytes\": 5000000\n    },\n    {\n      \"contentType\": \"image/jpeg\",\n      \"sizeBytes\": 5000000\n    }\n  ],\n  \"termsAccepted\": true,\n  \"termsVersion\": \"{{termsVersion}}\",\n  \"allowArtistPublication\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/festivals/{{festivalId}}/photos/uploads"
+          }
+        },
+        {
+          "name": "Face: PUT photo with the person",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["if (pm.environment.get(\"faceSearch\") !== \"on\") pm.execution.skipRequest();"]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200 or 201\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([200,201]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "content-type",
+                "value": "{{faceWithType}}"
+              },
+              {
+                "key": "x-upsert",
+                "value": "false"
+              }
+            ],
+            "body": {
+              "mode": "file",
+              "file": {
+                "src": "face-with-photo.jpg"
+              }
+            },
+            "url": "{{faceWithUrl}}",
+            "description": "Direct upload to Supabase Storage with the signed URL (no API token)."
+          }
+        },
+        {
+          "name": "Face: PUT photo without the person",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["if (pm.environment.get(\"faceSearch\") !== \"on\") pm.execution.skipRequest();"]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200 or 201\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([200,201]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "content-type",
+                "value": "{{faceWithoutType}}"
+              },
+              {
+                "key": "x-upsert",
+                "value": "false"
+              }
+            ],
+            "body": {
+              "mode": "file",
+              "file": {
+                "src": "face-without-photo.jpg"
+              }
+            },
+            "url": "{{faceWithoutUrl}}",
+            "description": "Direct upload to Supabase Storage with the signed URL (no API token)."
+          }
+        },
+        {
+          "name": "Face: complete upload",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["if (pm.environment.get(\"faceSearch\") !== \"on\") pm.execution.skipRequest();"]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200 or 202\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([200,202]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Guest-Session",
+                "value": "{{guestToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/festivals/{{festivalId}}/photos/uploads/{{faceUploadId}}/complete"
+          }
+        },
+        {
+          "name": "Face: poll photo with the person",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["if (pm.environment.get(\"faceSearch\") !== \"on\") pm.execution.skipRequest();"]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const b = pm.response.json();",
+                  "const key = \"poll_\" + pm.info.requestId; const n = Number(pm.collectionVariables.get(key) || 0);",
+                  "if (!(b.processingStatus === \"COMPLETED\" || b.processingStatus === \"FAILED\") && n < 30) {",
+                  "  pm.collectionVariables.set(key, n + 1);",
+                  "  setTimeout(() => {}, 2000);",
+                  "  pm.execution.setNextRequest(pm.info.requestName);",
+                  "} else {",
+                  "  pm.collectionVariables.unset(key);",
+                  "  pm.test(\"processed\", () => pm.expect(b.processingStatus).to.eql(\"COMPLETED\"));",
+                  "  console.log(\"photo with the person:\", b.moderationStatus, JSON.stringify(b.reasonCodes));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Guest-Session",
+                "value": "{{guestToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/festivals/{{festivalId}}/photos/{{faceWithId}}/status"
+          }
+        },
+        {
+          "name": "Face: poll photo without the person",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["if (pm.environment.get(\"faceSearch\") !== \"on\") pm.execution.skipRequest();"]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const b = pm.response.json();",
+                  "const key = \"poll_\" + pm.info.requestId; const n = Number(pm.collectionVariables.get(key) || 0);",
+                  "if (!(b.processingStatus === \"COMPLETED\" || b.processingStatus === \"FAILED\") && n < 30) {",
+                  "  pm.collectionVariables.set(key, n + 1);",
+                  "  setTimeout(() => {}, 2000);",
+                  "  pm.execution.setNextRequest(pm.info.requestName);",
+                  "} else {",
+                  "  pm.collectionVariables.unset(key);",
+                  "  pm.test(\"processed\", () => pm.expect(b.processingStatus).to.eql(\"COMPLETED\"));",
+                  "  console.log(\"photo without the person:\", b.moderationStatus, JSON.stringify(b.reasonCodes));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Guest-Session",
+                "value": "{{guestToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/festivals/{{festivalId}}/photos/{{faceWithoutId}}/status"
+          }
+        },
+        {
+          "name": "Face: approve photo with the person",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["if (pm.environment.get(\"faceSearch\") !== \"on\") pm.execution.skipRequest();"]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([200]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{organizerToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Postman face search E2E\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/organizer/festivals/{{festivalId}}/photos/{{faceWithId}}/approve"
+          }
+        },
+        {
+          "name": "Face: approve photo without the person",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["if (pm.environment.get(\"faceSearch\") !== \"on\") pm.execution.skipRequest();"]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([200]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{organizerToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Postman face search E2E\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/organizer/festivals/{{festivalId}}/photos/{{faceWithoutId}}/approve"
+          }
+        },
+        {
+          "name": "Face: discovery for photo with the person (audience: fan)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["if (pm.environment.get(\"faceSearch\") !== \"on\") pm.execution.skipRequest();"]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([200]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{organizerToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"eligible\": true,\n  \"rightsConfirmed\": true,\n  \"audience\": [\n    \"user:{{fanUserId}}\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/organizer/festivals/{{festivalId}}/photos/{{faceWithId}}/discovery",
+            "description": "Both photos are visible to the fan, so only the face match decides what the search returns."
+          }
+        },
+        {
+          "name": "Face: discovery for photo without the person (audience: fan)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["if (pm.environment.get(\"faceSearch\") !== \"on\") pm.execution.skipRequest();"]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([200]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{organizerToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"eligible\": true,\n  \"rightsConfirmed\": true,\n  \"audience\": [\n    \"user:{{fanUserId}}\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/organizer/festivals/{{festivalId}}/photos/{{faceWithoutId}}/discovery",
+            "description": "Both photos are visible to the fan, so only the face match decides what the search returns."
+          }
+        },
+        {
+          "name": "Face: create search (fan, consent)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["if (pm.environment.get(\"faceSearch\") !== \"on\") pm.execution.skipRequest();"]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 201\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([201]));",
+                  "const b = pm.response.json();",
+                  "pm.collectionVariables.set(\"faceSearchId\", b.searchId);",
+                  "pm.collectionVariables.set(\"selfieUrl\", b.upload.url);",
+                  "pm.collectionVariables.set(\"selfieType\", \"image/jpeg\");"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{fanToken}}"
+              },
+              {
+                "key": "idempotency-key",
+                "value": "{{$guid}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"consentAccepted\": true,\n  \"consentVersion\": \"{{faceConsentVersion}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/festivals/{{festivalId}}/face-searches"
+          }
+        },
+        {
+          "name": "Face: wait for indexing",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["if (pm.environment.get(\"faceSearch\") !== \"on\") pm.execution.skipRequest();"]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const b = pm.response.json();",
+                  "const key = \"poll_\" + pm.info.requestId; const n = Number(pm.collectionVariables.get(key) || 0);",
+                  "if (!(b.pendingPhotos === 0) && n < 30) {",
+                  "  pm.collectionVariables.set(key, n + 1);",
+                  "  setTimeout(() => {}, 2000);",
+                  "  pm.execution.setNextRequest(pm.info.requestName);",
+                  "} else {",
+                  "  pm.collectionVariables.unset(key);",
+                  "  pm.test(\"photos indexed\", () => pm.expect(b.pendingPhotos).to.eql(0));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{fanToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/festivals/{{festivalId}}/face-searches/{{faceSearchId}}",
+            "description": "Results are a snapshot, so the selfie is sent only after the eligible photos are indexed."
+          }
+        },
+        {
+          "name": "Face: PUT selfie",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["if (pm.environment.get(\"faceSearch\") !== \"on\") pm.execution.skipRequest();"]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200 or 201\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([200,201]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "content-type",
+                "value": "{{selfieType}}"
+              },
+              {
+                "key": "x-upsert",
+                "value": "false"
+              }
+            ],
+            "body": {
+              "mode": "file",
+              "file": {
+                "src": "selfie.jpg"
+              }
+            },
+            "url": "{{selfieUrl}}",
+            "description": "Direct upload to Supabase Storage with the signed URL (no API token)."
+          }
+        },
+        {
+          "name": "Face: complete search",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["if (pm.environment.get(\"faceSearch\") !== \"on\") pm.execution.skipRequest();"]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 202\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([202]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{fanToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/festivals/{{festivalId}}/face-searches/{{faceSearchId}}/complete"
+          }
+        },
+        {
+          "name": "Face: poll search",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["if (pm.environment.get(\"faceSearch\") !== \"on\") pm.execution.skipRequest();"]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const b = pm.response.json();",
+                  "const key = \"poll_\" + pm.info.requestId; const n = Number(pm.collectionVariables.get(key) || 0);",
+                  "if (!(b.status === \"COMPLETED\" || b.status === \"FAILED\") && n < 30) {",
+                  "  pm.collectionVariables.set(key, n + 1);",
+                  "  setTimeout(() => {}, 2000);",
+                  "  pm.execution.setNextRequest(pm.info.requestName);",
+                  "} else {",
+                  "  pm.collectionVariables.unset(key);",
+                  "  pm.test(\"search completed (FAILED + INVALID_SELFIE means the selfie did not have exactly one face)\", () => pm.expect(b.status, b.failureReason).to.eql(\"COMPLETED\"));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{fanToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/festivals/{{festivalId}}/face-searches/{{faceSearchId}}"
+          }
+        },
+        {
+          "name": "Face: results",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["if (pm.environment.get(\"faceSearch\") !== \"on\") pm.execution.skipRequest();"]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([200]));",
+                  "const b = pm.response.json();",
+                  "const ids = (b.items || []).map((i) => i.photoId);",
+                  "console.log(\"face search returned\", ids.length, \"photo(s)\");",
+                  "pm.test(\"finds the photo with the person\", () => pm.expect(ids).to.include(pm.collectionVariables.get(\"faceWithId\")));",
+                  "pm.test(\"does not return the photo without the person\", () => pm.expect(ids).to.not.include(pm.collectionVariables.get(\"faceWithoutId\")));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{fanToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/festivals/{{festivalId}}/face-searches/{{faceSearchId}}/results"
+          }
+        },
+        {
+          "name": "Face: another user cannot read the search (404)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["if (pm.environment.get(\"faceSearch\") !== \"on\") pm.execution.skipRequest();"]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 404\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([404]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{fan2Token}}"
+              }
+            ],
+            "url": "{{baseUrl}}/festivals/{{festivalId}}/face-searches/{{faceSearchId}}"
+          }
+        },
+        {
+          "name": "Face: withdraw consent (delete search)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["if (pm.environment.get(\"faceSearch\") !== \"on\") pm.execution.skipRequest();"]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 204\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([204]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{fanToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/festivals/{{festivalId}}/face-searches/{{faceSearchId}}"
+          }
+        },
+        {
+          "name": "Face: search gone after withdrawal (404)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["if (pm.environment.get(\"faceSearch\") !== \"on\") pm.execution.skipRequest();"]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 404\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([404]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{fanToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/festivals/{{festivalId}}/face-searches/{{faceSearchId}}/results"
+          }
+        }
+      ]
+    }
+  ],
+  "variable": []
+}

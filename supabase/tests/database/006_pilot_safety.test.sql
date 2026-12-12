@@ -1,0 +1,17 @@
+begin;
+select plan(12);
+select has_column('photos', 'face_search_audience');
+select ok(not has_function_privilege('authenticated', 'public.set_photo_discovery(uuid,uuid,uuid,boolean,text[])', 'execute'), 'clients cannot grant gallery access directly');
+select ok(not has_function_privilege('anon', 'public.withdraw_face_search(uuid)', 'execute'), 'anonymous SQL cannot withdraw others searches');
+select ok(not has_function_privilege('authenticated', 'public.claim_submission_image(uuid,text)', 'execute'), 'clients cannot claim hashes directly');
+select ok(has_function_privilege('service_role', 'public.claim_submission_image(uuid,text)', 'execute'), 'worker can serialize image claims');
+select has_table('selfie_cleanup_tasks');
+select ok((select relrowsecurity from pg_class where oid = 'public.selfie_cleanup_tasks'::regclass), 'cleanup queue has RLS');
+select ok(not has_table_privilege('authenticated', 'public.selfie_cleanup_tasks', 'SELECT'), 'cleanup queue is private');
+select ok(not has_function_privilege('authenticated', 'public.pending_face_photos(text,text)', 'execute'), 'index backlog is private');
+select ok(not has_function_privilege('authenticated', 'public.reserve_vision_request(uuid,uuid,integer,integer)', 'execute'), 'clients cannot reserve vision requests');
+delete from private.ai_request_reservations where festival_id = (select id from public.festivals where slug = 'festival-a');
+select ok(public.reserve_vision_request((select id from public.festivals where slug = 'festival-a'), null::uuid, 1, 1), 'first vision request reserves allowance');
+select ok(not public.reserve_vision_request((select id from public.festivals where slug = 'festival-a'), null::uuid, 1, 1), 'next request cannot exceed reserved allowance');
+select * from finish();
+rollback;

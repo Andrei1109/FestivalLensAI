@@ -1,0 +1,55 @@
+name: Verify FestivalLens
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check
+      - run: pnpm db:start
+      - name: Configure disposable local services
+        run: |
+          pnpm exec supabase status -o json | node --input-type=module -e '
+            import { randomBytes } from "node:crypto";
+            import { readFileSync, writeFileSync } from "node:fs";
+            const status = JSON.parse(readFileSync(0, "utf8"));
+            const env = {
+              SUPABASE_URL: status.API_URL,
+              SUPABASE_ANON_KEY: status.ANON_KEY,
+              SUPABASE_SERVICE_ROLE_KEY: status.SERVICE_ROLE_KEY,
+              GUEST_SESSION_SECRET: randomBytes(48).toString("base64"),
+              REWARD_CODE_SECRET: randomBytes(48).toString("hex"),
+            };
+            for (const [key, value] of Object.entries(env)) {
+              if (typeof value !== "string" || /[\r\n]/.test(value)) throw new Error(`Missing local config: ${key}`);
+            }
+            const lines = readFileSync(".env.example", "utf8").split("\n");
+            const resolved = lines.map(line => {
+              const key = line.split("=")[0];
+              return Object.hasOwn(env, key) ? `${key}=${env[key]}` : line;
+            });
+            writeFileSync(".env.local", resolved.join("\n"), {mode: 0o600});
+          '
+      - run: pnpm db:lint
+      - run: pnpm db:test
+      - run: pnpm test:integration
+      - run: pnpm build
+      - run: pnpm exec playwright install --with-deps chromium
+      - name: Run browser tests and local workers
+        run: |
+          pnpm jobs:dev > "$RUNNER_TEMP/festivallens-inngest.log" 2>&1 &
+          FESTIVALLENS_E2E_PRODUCTION_BUILD=1 pnpm test:e2e

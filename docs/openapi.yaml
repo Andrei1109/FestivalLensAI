@@ -1,0 +1,206 @@
+openapi: 3.1.0
+info:
+  title: FestivalLens AI Backend API
+  version: 0.1.0
+  description: |
+    Developer 1 backend API. Conventions: docs/API_CONTRACTS.md.
+    Errors are RFC 9457 problem details (application/problem+json).
+    Only implemented endpoints are listed; planned endpoints are added here before implementation.
+servers:
+  - url: http://localhost:3000/api/v1
+    description: Local
+tags:
+  - name: System
+paths:
+  /health:
+    get:
+      tags: [System]
+      operationId: getHealth
+      summary: Liveness probe
+      security: []
+      responses:
+        "200":
+          description: Process is up
+          headers:
+            x-request-id: { $ref: "#/components/headers/RequestId" }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: { type: string, const: ok }
+  /ready:
+    get:
+      tags: [System]
+      operationId: getReadiness
+      summary: Readiness probe (configuration and database)
+      security: []
+      responses:
+        "200":
+          description: Ready
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Readiness" }
+        "503":
+          description: Not ready
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Readiness" }
+  /festivals/{festivalId}/face-searches:
+    parameters:
+      - { in: path, name: festivalId, required: true, schema: { type: string, format: uuid } }
+    post:
+      operationId: createFaceSearch
+      summary: Create a consented selfie upload session
+      parameters:
+        - { in: header, name: Idempotency-Key, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [consentAccepted, consentVersion]
+              properties:
+                consentAccepted: { const: true }
+                consentVersion: { type: string, maxLength: 32 }
+      responses:
+        "201":
+          description: Success
+  /festivals/{festivalId}/face-searches/{searchId}/complete:
+    parameters:
+      - { in: path, name: festivalId, required: true, schema: { type: string, format: uuid } }
+      - { in: path, name: searchId, required: true, schema: { type: string, format: uuid } }
+    post:
+      operationId: completeFaceSearch
+      summary: Queue selfie matching
+      responses:
+        "202":
+          description: Success
+  /festivals/{festivalId}/face-searches/{searchId}:
+    parameters:
+      - { in: path, name: festivalId, required: true, schema: { type: string, format: uuid } }
+      - { in: path, name: searchId, required: true, schema: { type: string, format: uuid } }
+    get:
+      operationId: getFaceSearch
+      summary: Read face search status
+      responses:
+        "200":
+          description: Success
+    delete:
+      operationId: deleteFaceSearch
+      summary: Withdraw consent and remove search data
+      responses:
+        "204":
+          description: Success
+  /festivals/{festivalId}/face-searches/{searchId}/results:
+    parameters:
+      - { in: path, name: festivalId, required: true, schema: { type: string, format: uuid } }
+      - { in: path, name: searchId, required: true, schema: { type: string, format: uuid } }
+    get:
+      operationId: getFaceSearchResults
+      summary: List private matching photo previews
+      responses:
+        "200":
+          description: Success
+  /organizer/festivals/{festivalId}/photos/{photoId}/discovery:
+    put:
+      operationId: setPhotoDiscovery
+      summary: Set authorized pilot photo discovery audience
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: festivalId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: photoId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [eligible, rightsConfirmed, audience]
+              properties:
+                eligible: { type: boolean }
+                rightsConfirmed: { const: true }
+                audience:
+                  type: array
+                  maxItems: 100
+                  items: { type: string, pattern: "^(user|guest):[0-9a-f-]{36}$" }
+      responses:
+        "200": { description: Discovery policy saved }
+        "404": { description: Photo unavailable }
+        "409": { description: Photo is not ready }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Supabase Auth access token
+    guestSession:
+      type: apiKey
+      in: header
+      name: X-Guest-Session
+      description: Festival-scoped guest session token (AUTH-04)
+  headers:
+    RequestId:
+      description: Server-generated request id
+      schema: { type: string, format: uuid }
+  schemas:
+    Readiness:
+      type: object
+      required: [status, checks]
+      properties:
+        status: { type: string, enum: [ready, not_ready] }
+        checks:
+          type: object
+          additionalProperties: { type: string, enum: [ok, fail] }
+    Problem:
+      type: object
+      description: RFC 9457 Problem Details with FestivalLens extensions
+      required: [type, title, status, detail, code, requestId]
+      properties:
+        type: { type: string, format: uri }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        instance: { type: string }
+        code:
+          type: string
+          enum:
+            - VALIDATION_FAILED
+            - BAD_REQUEST
+            - UNAUTHENTICATED
+            - FORBIDDEN
+            - FEATURE_DISABLED
+            - NOT_FOUND
+            - CONFLICT
+            - FESTIVAL_NOT_ACCEPTING_UPLOADS
+            - GONE
+            - PAYLOAD_TOO_LARGE
+            - UNSUPPORTED_MEDIA_TYPE
+            - RATE_LIMITED
+            - DEPENDENCY_UNAVAILABLE
+            - INTERNAL_ERROR
+        requestId: { type: string }
+        errors:
+          type: array
+          items:
+            type: object
+            required: [path, message]
+            properties:
+              path: { type: string }
+              message: { type: string }
+    Page:
+      type: object
+      description: Cursor page envelope (items typed per endpoint)
+      required: [items, nextCursor]
+      properties:
+        items: { type: array, items: {} }
+        nextCursor: { type: [string, "null"] }
+  responses:
+    Problem:
+      description: Error
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
