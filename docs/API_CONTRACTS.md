@@ -227,18 +227,20 @@ An importable API collection (`docs/api-collection/`, Bruno or Postman) will be 
 
 All paths are under `/api/v1/festivals/{festivalId}/face-searches`. A user or festival guest owns each session.
 
-| Method | Path suffix            | Contract                                                                                                                                 |
-| ------ | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| POST   | (collection)           | Requires `Idempotency-Key` and `{ consentAccepted: true, consentVersion }`. Returns session ID, status, expiry and signed selfie upload. |
-| POST   | `/{searchId}/complete` | Verifies the uploaded file and queues recognition. Returns 202.                                                                          |
-| GET    | `/{searchId}`          | Returns status, expiry and any failure reason.                                                                                           |
-| GET    | `/{searchId}/results`  | Returns approved eligible photo IDs and short-lived preview URLs. Supports `limit` and `cursor`.                                         |
-| DELETE | `/{searchId}`          | Withdraws session consent, invalidates results and removes the selfie. Returns 204.                                                      |
+| Method | Path suffix            | Contract                                                                                                                                                                                                                                           |
+| ------ | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| POST   | (collection)           | Requires `Idempotency-Key` and `{ consentAccepted: true, consentVersion, frames? }`. `frames` (1–5, default 1) is the number of live-scan frames. Returns session ID, status, expiry, `upload` (frame 0) and `uploads` (one signed PUT per frame). |
+| POST   | `/{searchId}/complete` | Verifies that every frame was uploaded and queues recognition. Returns 202.                                                                                                                                                                        |
+| GET    | `/{searchId}`          | Returns status, expiry and any failure reason.                                                                                                                                                                                                     |
+| GET    | `/{searchId}/results`  | Returns approved eligible photo IDs and short-lived preview URLs. Supports `limit` and `cursor`.                                                                                                                                                   |
+| DELETE | `/{searchId}`          | Withdraws session consent, invalidates results and removes the selfie. Returns 204.                                                                                                                                                                |
 
 A challenge version with a required `product_held` rule also requires zone and capture-time rules and a matching required product with a reference asset. Its submissions decide automatically and cannot be overridden through organizer review.
 
 ### Photo discovery access (pilot)
 
 `PUT /api/v1/organizer/festivals/{festivalId}/photos/{photoId}/discovery` requires organizer access. Body has `eligible` (boolean), `rightsConfirmed` (literal true) and `audience` (up to 100 strings `user:<uuid>` or `guest:<uuid>`). The organizer confirms the collection's rights and explicitly authorizes viewers. Replacing the list revokes future result URLs for removed viewers. Existing signed links expire at their original TTL. An uploaded portrait alone does not grant access. Eligible photos must be approved and completely processed. Results are a snapshot; create a new search after later uploads finish indexing.
+
+Live scan (contract 1.2.0, ADR-017): every frame must contain exactly one face, and every frame must resemble frame 0 (cosine ≥ 0.4, uncalibrated), otherwise the search fails with `INVALID_SELFIE` or `INCONSISTENT_SCAN`. This stops one session from searching for several people. A photo matches when its best similarity to any frame reaches `FACE_MATCH_THRESHOLD`. All frames are deleted after processing, like the single selfie.
 
 Face-search status includes `pendingPhotos`, the number of eligible approved photos awaiting indexing or in failure. Results remain a snapshot. Changing the face model schedules reindexing; new searches compare only the current provider/model. Physical cleanup survives account/session deletion through a private durable queue.

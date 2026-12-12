@@ -5,6 +5,7 @@
 //   pnpm postman:run --skip-images   # keep the images already in postman/images
 //   pnpm postman:run --brand Fruvivo  # brand name the AI looks for (must match the logo image)
 //   pnpm postman:run --face           # also run folder 08 (face search); needs the face images
+//   pnpm postman:run --timeout 30000  # per-request timeout in ms (default 60000)
 //
 // The API (`pnpm dev:staging` or `pnpm dev`) and the jobs server (`pnpm jobs:dev`) must already be running.
 // The super admin credentials come from POSTMAN_SUPERADMIN_EMAIL / POSTMAN_SUPERADMIN_PASSWORD in the env file.
@@ -27,6 +28,8 @@ const args = process.argv.slice(2);
 const envName = args.includes("--env") ? args[args.indexOf("--env") + 1] : "staging";
 const skipImages = args.includes("--skip-images");
 const faceSearch = args.includes("--face");
+// Per-request limit. A poll step retries up to 30 times, so a hung connection costs at most 30 x this value.
+const requestTimeoutMs = args.includes("--timeout") ? Number(args[args.indexOf("--timeout") + 1]) : 60_000;
 const brandName = args.includes("--brand") ? args[args.indexOf("--brand") + 1] : undefined;
 const envFile = `.env.${envName}`;
 process.loadEnvFile(envFile);
@@ -111,7 +114,7 @@ try {
     "--reporter-json-export",
     rawReport,
     "--timeout-request",
-    "120000",
+    String(requestTimeoutMs),
   ]);
 } finally {
   rmSync(tmpEnv, { force: true });

@@ -912,3 +912,98 @@ pgTAP `004` acoperă:
 - Commit `3f7eec8` împins pe `main`.
 - La cererea explicită a owner-ului, istoricul Git a fost comprimat într-un singur commit (orphan branch, tree identic cu `3f7eec8`), împins cu `--force-with-lease`. Pe GitHub, `main` are acum un singur commit. Copia de siguranță e tag-ul local `backup/pre-squash-2026-12-12`, nepublicat. Această intrare a fost adăugată prin amend la commit-ul unic.
 - Vercel (staging/preview, decizia owner-ului): CLI-ul nu este instalat și nu există login. Inngest cloud nu este configurat, iar în afara mediului local env-ul cere `INNGEST_SIGNING_KEY` (`src/shared/config/env.ts:130`). Căutarea facială OpenCV rulează printr-un proces Python local (`execFile`), care nu există în funcțiile Node de pe Vercel. `DEPLOYMENT.md` prevede deja flagul biometric oprit pe staging.
+
+## 2026-12-12 — Deploy Vercel (staging, căutarea facială oprită)
+
+- Owner-ul a ales staging/preview pe Vercel, cu căutarea facială oprită. Inngest cloud (environment Production): signing key cu prefix `signkey-prod-` și event key în `.env.staging`. Testul real `POST inn.gs/e/<key>` → 200. Vercel CLI este logat.
+- `pnpm build` local reușește. `vercel link --yes --project festivallens-ai` a creat proiectul `andreipasune-gmailcoms-projects/festivallens-ai`, l-a conectat la repo-ul GitHub și a creat `.env.local` doar cu `VERCEL_OIDC_TOKEN`; `.vercel` e adăugat în `.gitignore`.
+- 43 de variabile sunt setate pe Vercel **Preview**, din `.env.staging`, fără `POSTMAN_*` și căile `FACE_*`. Override-uri: `INNGEST_DEV=0`, `FEATURE_FACE_SEARCH_ENABLED=false`, `FACE_PROVIDER=mock`, `APP_ENV=staging`, `APP_BASE_URL`/`PUBLIC_FRONTEND_URL=https://festivallens-ai-staging.vercel.app`.
+- `vercel deploy --yes`, fără `--prod`, a creat totuși un deploy cu **target production** (`dpl_D5a9RP7GVJ6qyjXWcNrHVspfFhF1`, alias `festivallens-ai.vercel.app`). Environment-ul Production nu are variabile: `/health` 200, `/ready` 503. Nu sunt expuse date sau secrete, dar aplicația nu funcționează acolo. Proiectul fiind conectat la GitHub, orice push pe `main` va declanșa deploy de producție pe Vercel. Am cerut decizia owner-ului.
+- Decizia owner-ului: site public pe `festivallens-ai.vercel.app` (target Vercel Production, `APP_ENV=staging`, aceeași bază de test), iar auto-deploy-ul din GitHub rămâne activ. Cele 43 de variabile au fost copiate și în Production. După redeploy: `/health` 200, `/ready` 200 (`config ok`, `database ok`).
+- `PUT /api/inngest` → 400: „photo-process has higher concurrency limits (10) than your plan limit of 5”. Cu acordul explicit al owner-ului, concurrency a fost coborât de la 10 la 5 în `src/modules/photos/jobs.ts` și în `src/modules/challenges/jobs.ts`. Al doilea fișier aparține modulului Developer 2; schimbarea este doar această valoare. După deploy: `Successfully registered`.
+- Owner-ul a cerut căutarea facială pornită pe Vercel. Am implementat ADR-016, `FACE_PROVIDER=remote`:
+  - `api/_face_core.py`: codul YuNet/SFace mutat din `scripts/face-embeddings.py`, care îl importă acum;
+  - `api/face.py`: funcție Python pe Vercel, protejată de `x-face-secret`. Fără secret răspunde 404, cu imagine invalidă 422;
+  - `provider.ts`: ramura `remote` (POST JPEG, timeout 60 s, validare Zod, fail closed);
+  - `env.ts`: `FACE_SERVICE_URL` și `FACE_SERVICE_SECRET` (minimum 32 de caractere), obligatorii cu `remote`;
+  - `vercel.json` (`maxDuration` 60, `excludeFiles`), `requirements.txt`; modelele ONNX în `api/_models/`.
+- Descărcarea modelelor de pe GitHub (`opencv_zoo/raw/main/...`) a întors fișiere goale (sha256 `e3b0c442…`), de aceea modelele sunt incluse în repo. Dependențele Linux măsurate: numpy 53 MB + OpenCV 180 MB dezarhivat, plus modelele 39 MB. Vercel a acceptat funcția.
+- Verificări: refactorizarea Python dă aceleași rezultate (selfie A: 1 față; A vs. A la festival cos 0.829; A vs. B 0.174; Fruvivo 0 fețe). Handler-ul HTTP testat local: 404 / 200 / 422. `pnpm typecheck`, `pnpm lint` trec; `pnpm test` **78/78** (+4: provider remote și env).
+- Primul deploy: `ModuleNotFoundError: No module named '_face_core'`, pentru că runtime-ul Vercel importă din `/var/task`. Fix: `sys.path` în `api/face.py`.
+- Secretul setat inițial nu poate fi citit înapoi (`vercel env pull` întoarce „[sensitive]”). Am generat unul nou, salvat în `.env.staging` și pe Vercel (Production + Preview).
+- `/api/face` live: selfie 1 față, A vs. A cos **0.829**, A vs. B **0.174**, Fruvivo 0 fețe, identic cu rularea locală; 4–7 s pe cerere.
+- E2E pe site-ul live (`POSTMAN_BASE_URL=https://festivallens-ai.vercel.app/api/v1`, 2026-12-12T10-25-51Z): cererile #1–95 trec, inclusiv challenge `LOGO_VISIBLE` + `OUTDOOR_FESTIVAL_SCENE_VISIBLE` → ALLOCATED. De la #96 toate cererile au `ENOTFOUND` (DNS căzut pe mașina locală; ulterior DNS-ul funcționează). Rezultat: 97 de aserțiuni, 11 picate, toate în folderul 08, 2018 s.
+- A doua rulare live a rămas blocată peste 15 minute înainte de finalizarea pozelor. Am oprit-o la cererea owner-ului (fără procese newman orfane). Scriptul avea deja `--timeout-request 120000`, dar polling-ul are până la 30 de încercări pe pas. Am coborât limita la 60 s, configurabilă cu `--timeout <ms>`. Rularea a fost repornită.
+- **E2E live pe Vercel** (`POSTMAN_BASE_URL=https://festivallens-ai.vercel.app/api/v1`, 2026-12-12T11-18-47Z, Inngest cloud, OpenAI real, căutare facială prin `api/face.py`): 116 execuții, 0 erori de request, **103/103 aserțiuni**, 185 s.
+  - Challenge: `SAFE`, `INSIDE_ZONE`, `LOGO_VISIBLE`, `FESTIVAL_SCENE_VISIBLE`, `IN_TIME_WINDOW` → ALLOCATED, iar redeem trece.
+  - Face search: găsește poza cu A și nu o returnează pe cea cu B.
+  - Log-ul nu conține token-uri nemascate.
+- La cererea owner-ului („cont de admin/organizator care poate face orice”) am creat contul `admin@festivallens.test` prin Admin API (`email_confirm: true`). Parola e generată aleator și salvată doar în `.env.staging` (`ADMIN_EMAIL` / `ADMIN_PASSWORD`). Contul are `is_platform_admin = true` (creare festivaluri; brand și challenge au fallback ORGANIZER pentru admin) și membership ORGANIZER pe toate cele 5 festivaluri existente, pentru că `requireFestivalPermission` cere rol pe festival și un admin fără rol nu poate modera. Verificat pe site-ul live: login 200, `GET /festivals` → 5, statistici organizer 200. Festivalurile noi create de cont trebuie create cu `organizerUserId` = propriul id.
+
+## 2026-12-12 — Măsurătoare: scanare facială din mai multe unghiuri (OpenCV YuNet/SFace)
+
+- Owner-ul vrea o scanare live în browser, cu ghidarea mișcării capului, în locul unui singur selfie, ca persoanele fotografiate din lateral să fie găsite. Înainte de implementare am măsurat dacă SFace beneficiază de vectori din mai multe unghiuri.
+- Owner-ul a generat cu AI 9 imagini ale unei persoane fictive (C). Erau în `public/` (servit public, neignorat), așa că le-am mutat în `postman/source/angles/` (ignorat). Clasificare vizuală: raw8 frontal neutru, raw7 frontal zâmbet, raw3 ~30° dreapta, raw2 ~35° stânga, raw6 ușor lateral, raw1 profil; festival: raw4 aproape frontal, raw5 ~40°, raw9 aproape profil. Lipsește o poză cu altă persoană, așa că am folosit B1/B2 (femeie) și A (bărbat) din setul existent.
+- Pipeline identic cu serverul: sharp 1600 px JPEG → `api/_face_core.py` (YuNet + SFace). Scriptul de măsurare e în scratchpad, în afara repo-ului.
+- Detecție: toate cele 13 fețe principale sunt detectate cu scor ≥ 0.9 (inclusiv profilurile raw1 0.92 și raw9 0.92). Estimarea grosieră a unghiului din landmark-uri: raw1 −64°, raw9 68°, raw5 41°, raw2 −35°, raw3 33°. Subestimează profilul complet.
+- Similaritate maximă (prag staging 0.5):
+
+  | Țintă                 | Doar frontal (raw8) | Scanare (6 cadre C) |
+  | --------------------- | ------------------- | ------------------- |
+  | raw4 festival frontal | 0.762               | 0.785               |
+  | raw5 festival ~40°    | 0.628               | 0.748 (raw3)        |
+  | raw9 festival profil  | **0.521**           | **0.620** (raw3)    |
+  | B1 / B2 (altă femeie) | 0.287 / 0.284       | 0.287 / 0.309       |
+  | A festival / selfie   | 0.186 / 0.211       | 0.223 / 0.271       |
+
+- Ancore de identitate (raw8 față de): raw7 0.869, raw6 0.859, raw3 0.754, raw2 0.609, raw1 0.479.
+- Concluzii, cu limite:
+  - Scanarea crește potrivirea pe lateral și profil cu ~0.10–0.12. Cu un singur selfie, profilul trece pragul la limită (0.521); cu scanarea, marja e clară (0.620).
+  - Scorul celorlalte persoane crește puțin (maximum 0.309), dar rămâne mult sub prag.
+  - Contează partea scanată: raw9 (profil spre dreapta) se potrivește cel mai bine cu raw3 (întoarsă spre dreapta), nu cu raw1 (profil spre stânga). Scanarea trebuie să acopere ambele părți.
+  - Limite: o singură identitate, imagini AI, eșantion foarte mic. Ancora raw1 0.479 nu separă efectul unghiului de deriva generatorului. Nu e o calibrare și nu e o măsurătoare FAR/FRR.
+
+## 2026-12-12 — Implementare: scanare facială live, ghidată (ADR-017)
+
+- Owner-ul a cerut implementarea scanării live: site-ul ghidează mișcarea capului, fără ca utilizatorul să facă poze separate.
+- Documentație API întâi: `docs/openapi.yaml` și `docs/API_CONTRACTS.md`, cu `frames` (1–5, implicit 1) și `uploads`. `FACE_DISCOVERY_CONTRACT_VERSION` 1.1.0 → 1.2.0, compatibil cu clienții existenți.
+- Migrația `20261212115601_face_scan_frames.sql`: coloana `face_search_sessions.selfie_frames` (1–5, implicit 1) și funcția `complete_face_search_scan(uuid, jsonb, …)`, cu cea mai bună similaritate față de oricare cadru, rezervată service_role. pgTAP `007_face_scan.test.sql`: 7 verificări (coloană, valoare implicită, privilegii, respingerea pentru 0 și 6 cadre).
+- Supabase local pornise cu un volum Docker vechi, din proiectul anterior `FestivalLens` (același nume de container). Primul `db:types` a eliminat coloane recente și l-am anulat. `pnpm db:reset` (doar local, date sintetice) a reconstruit baza din cele 17 migrații. Ulterior: `db:types` adaugă doar `selfie_frames` și funcția nouă, `db:test` **112/112**, `db:lint` fără erori.
+- `search.service.ts`:
+  - chei de stocare per cadru (`selfie`, `selfie-1` … `selfie-4`);
+  - `allSelfieFrames` șterge toate cele 5 obiecte posibile (după procesare, la retragere, în coada de cleanup din `jobs.ts`);
+  - `complete` verifică toate cadrele;
+  - `runSearch` cere exact o față per cadru și consistență cosinus ≥ 0.4 față de cadrul 0 (`scanConsistent`, sărită doar pentru `mock`, care dă vectori pseudo-aleatori).
+- Testul de integrare a găsit un bug: o reluare cu aceeași `Idempotency-Key` putea schimba numărul de cadre. Fix: numărul se fixează la prima creare (update condiționat de `selfie_frames = 1`), iar o reluare cu alt număr primește 409.
+- `.env.local` conținea doar `VERCEL_OIDC_TOKEN` (pus de `vercel link`). L-am regenerat din `.env.example` și `supabase status`, cu chei locale și secrete aleatoare, păstrând tokenul.
+- Teste: `pnpm test` **82/82** (+4 `face-scan.test.ts`); `pnpm test:integration` **51/51** (nou: scanare cu 3 cadre, 409 la complete incomplet, 409 la reluare cu alt număr de cadre, ștergerea tuturor cadrelor); typecheck, lint și format trec.
+- Frontend:
+  - `src/ui/face-scan.tsx`: cameră, MediaPipe Face Landmarker `@mediapipe/tasks-vision` 1.4.0 (Apache-2.0), 5 poze ghidate cu captură automată după ~9 cadre stabile, verificare că e o singură persoană și că e destul de aproape;
+  - `discovery.tsx`: consimțământ, „Scanează fața cu camera” și varianta de rezervă cu încărcarea unei fotografii;
+  - stiluri în `street-pink.css`.
+- Test E2E cu cameră falsă: video `.y4m` din imaginile persoanei C (frontal, ambele părți, profil și profil oglindit), proiect Playwright `face-scan` și `E2E_PORT` configurabil.
+  - Serverul de test rulează pe 3100: build de producție, Supabase local, OpenCV local, Inngest dev separat.
+  - Inngest pe 8289 s-a mutat automat pe 8290, pentru că 8289 era ocupat de serverul Inngest al owner-ului. Prima pornire avea `INNGEST_BASE_URL=8289`, iar înregistrarea a eșuat fără efect. Am oprit-o, inclusiv procesul orfan `next start` (PID 38332, verificat după linia de comandă), și am repornit cu 8290. Inngest-ul owner-ului (8288 → localhost:3000) a rămas neschimbat.
+  - Chromium pentru Playwright lipsea; `npx playwright install chromium` rulează.
+  - Descărcarea Chromium pentru Playwright era prea lentă și am oprit-o. Testele folosesc Chrome-ul instalat prin `E2E_CHANNEL=chrome`, setat global în `playwright.config.ts`.
+  - CDN-ul MediaPipe (jsdelivr pentru wasm, Google Storage pentru model) descărca la ~30 KB/s. Testul interceptează cele două URL-uri și servește local wasm-ul din `node_modules/@mediapipe/tasks-vision/wasm` și modelul din `FACE_SCAN_MODEL`. Pagina reală folosește în continuare CDN-ul.
+- Rezultate E2E (reale):
+  - `npx playwright test --project face-scan` (port 3100, Chrome, cameră falsă): **1 passed** de două ori (23.2 s și 22.3 s). Cele 5 poze au fost capturate automat, iar căutarea a ajuns la „Procesat”, fără `INVALID_SELFIE`, `INCONSISTENT_SCAN` sau „Eșuat”.
+  - În baza locală, sesiunea a rămas `COMPLETED`, cu `selfie_frames = 5`, `failure_reason` null și `selfie_deleted_at` setat (cadrele au fost șterse).
+  - Proiectul `app` (cele 5 scenarii E2E existente): **5 passed**.
+  - Neacoperit în E2E: cazul negativ `INCONSISTENT_SCAN` cu OpenCV real (există doar test unitar).
+- Am oprit serverele de test pornite de mine: Next pe 3100 și Inngest dev pe 8290, inclusiv procesul `inngest.exe` rămas orfan (PID 36072, verificat după linia de comandă). Serverele owner-ului de pe 3000 și 8288 au rămas pornite.
+- Rămân deschise:
+  - migrația `20261212115601` nu este aplicată pe Supabase staging și trebuie aplicată înainte de deploy;
+  - modificările nu sunt încă commit-uite;
+  - pragul nu este calibrat;
+  - DPIA și textul de consimțământ nu sunt finalizate.
+
+## 2026-12-12 — Migrația pentru scanarea live pe staging, inventarul testelor, commit și push
+
+- La cererea owner-ului, am aplicat pe Supabase staging (`tsstjohbfvvxzueosdks`) migrația `20261212115601_face_scan_frames.sql`, cu `supabase db push --remote`.
+  - Dry-run-ul a arătat că lipsea doar această migrație. Migrația este aditivă: o coloană cu valoare implicită și o funcție nouă.
+  - Apoi `migration list --remote` arată 17/17 migrații sincronizate.
+  - `db lint --remote` nu raportează probleme în `public` și `private`. Mesajele rămase vin doar din funcțiile extensiei PostGIS, în schema `extensions`.
+- Am creat `docs/TESTING.md`, cu inventarul complet al testelor și ultimele rezultate reale: unit 82, integrare 51, pgTAP 112, Playwright 5 + 1 și Postman 103/103.
+- Am făcut commit, `git pull` și push pe `main`, la cererea owner-ului. Vercel publică automat după push.

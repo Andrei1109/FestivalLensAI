@@ -271,15 +271,15 @@ Chronological evidence (commands and real results) is recorded in [WORKLOG.md](W
 
 ## Phase 8 — Security and production readiness
 
-| ID    | Title                      | Status      | Depends on  | Acceptance (summary)                                                              |
-| ----- | -------------------------- | ----------- | ----------- | --------------------------------------------------------------------------------- |
-| QA-01 | Rate limiting              | TODO        | —           | Distributed, configurable. Backend choice pending (Upstash Redis vs Postgres)     |
-| QA-02 | Storage access security    | TODO        | CORE-05     | Private, expiring, ownership, no enumeration, cleanup                             |
-| QA-03 | Festival isolation testing | IN_PROGRESS | all modules | Restricted DB roles. Id tampering across all resources (core tables done)         |
-| QA-04 | Retention and deletion     | TODO        | CORE-06     | Configurable retention, scheduled cleanup                                         |
-| QA-08 | Audit logs                 | IN_PROGRESS | CORE-03     | `audit_logs` append-only + RLS done. Wiring into each admin action remains        |
+| ID    | Title                      | Status      | Depends on  | Acceptance (summary)                                                                                         |
+| ----- | -------------------------- | ----------- | ----------- | ------------------------------------------------------------------------------------------------------------ |
+| QA-01 | Rate limiting              | TODO        | —           | Distributed, configurable. Backend choice pending (Upstash Redis vs Postgres)                                |
+| QA-02 | Storage access security    | TODO        | CORE-05     | Private, expiring, ownership, no enumeration, cleanup                                                        |
+| QA-03 | Festival isolation testing | IN_PROGRESS | all modules | Restricted DB roles. Id tampering across all resources (core tables done)                                    |
+| QA-04 | Retention and deletion     | TODO        | CORE-06     | Configurable retention, scheduled cleanup                                                                    |
+| QA-08 | Audit logs                 | IN_PROGRESS | CORE-03     | `audit_logs` append-only + RLS done. Wiring into each admin action remains                                   |
 | QA-09 | Backend E2E (shared)       | DONE        | all         | Postman/newman on staging, real OpenAI + OpenCV face search: 103/103 (2026-12-11; 2026-12-12 on new project) |
-| QA-10 | Production config (shared) | TODO        | all         | Deploy config, monitoring, backups, flags, rollback. `/health` and `/ready` done  |
+| QA-10 | Production config (shared) | TODO        | all         | Deploy config, monitoring, backups, flags, rollback. `/health` and `/ready` done                             |
 
 The [complete UI v1 plan](ui-v1/README.md) tracks frontend E2E separately from backend QA-09. Five local Playwright scenarios passed on the initial production build and on the local development server after the [Street Pink refresh](ui-v1/DESIGN.md#implemented-street-pink-refresh). UI-07 acceptance remains in progress.
 

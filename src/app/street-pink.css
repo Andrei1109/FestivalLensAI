@@ -1363,3 +1363,75 @@ fieldset legend {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Live face scan (ADR-017) */
+.face-scan {
+  display: grid;
+  gap: 14px;
+  justify-items: center;
+  text-align: center;
+}
+.face-scan-view {
+  position: relative;
+  width: min(100%, 420px);
+  aspect-ratio: 3 / 4;
+  overflow: hidden;
+  border-radius: var(--radius);
+  background: var(--ink);
+}
+.face-scan-video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scaleX(-1);
+}
+.face-scan-ring {
+  position: absolute;
+  inset: 12% 14% 18%;
+  border: 4px solid var(--pink);
+  border-radius: 50%;
+  box-shadow: 0 0 0 999px rgb(21 21 21 / 45%);
+  pointer-events: none;
+}
+.face-scan-prompt {
+  margin: 0;
+  font-family: var(--display);
+  font-size: clamp(1.4rem, 4vw, 2rem);
+  text-transform: uppercase;
+}
+.face-scan-hint {
+  margin: 0;
+  color: var(--focus);
+  font-weight: 600;
+}
+.face-scan-note {
+  margin: 0;
+  max-width: 42ch;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+.face-scan-steps {
+  display: flex;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.face-scan-steps li {
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--control-line);
+  border-radius: 50%;
+}
+.face-scan-steps li.current {
+  border-color: var(--pink);
+}
+.face-scan-steps li.done {
+  border-color: var(--pink);
+  background: var(--pink);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .face-scan-steps li.done {
+    transition: background 200ms ease-out;
+  }
+}

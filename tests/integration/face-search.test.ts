@@ -124,3 +124,86 @@ it("matches only eligible photos, enforces ownership and removes results on with
     code: "NOT_FOUND",
   });
 });
+
+it("runs a live scan with several frames, requires every frame and deletes all of them", async () => {
+  const db = adminClient();
+  const uploadId = randomUUID();
+  const photoId = randomUUID();
+  const bytes = await syntheticJpeg({ width: 128, height: 128, seed: 41 });
+  expect(
+    (
+      await db.from("upload_sessions").insert({
+        id: uploadId,
+        festival_id: festivalId,
+        uploader_user_id: principal.userId,
+        idempotency_key: uploadId,
+        expires_at: new Date(Date.now() + 3600000).toISOString(),
+      })
+    ).error,
+  ).toBeNull();
+  expect(
+    (
+      await db.from("photos").insert({
+        id: photoId,
+        festival_id: festivalId,
+        upload_session_id: uploadId,
+        uploader_user_id: principal.userId,
+        storage_key: `festivals/${festivalId}/photos/${photoId}/original`,
+        declared_content_type: "image/jpeg",
+        declared_size_bytes: bytes.length,
+        terms_version: "2026-12",
+        moderation_status: "APPROVED",
+        processing_status: "COMPLETED",
+        face_search_eligible: true,
+        face_search_audience: [`user:${principal.userId}`],
+      })
+    ).error,
+  ).toBeNull();
+  await storage().writeObject(derivativeRef(festivalId, photoId, "DISPLAY"), bytes, "image/jpeg");
+  await indexPhoto(photoId);
+
+  const key = randomUUID();
+  const input = { consentAccepted: true as const, consentVersion: "2026-12", frames: 3 };
+  const created = await createSearch(festivalId, principal, key, input);
+  expect(created.uploads.map((u) => u.frame)).toEqual([0, 1, 2]);
+  expect(created.upload?.url).toBe(created.uploads[0]?.url);
+  // An idempotent replay returns the same session; a different frame count is a conflict.
+  const replay = await createSearch(festivalId, principal, key, input);
+  expect(replay.searchId).toBe(created.searchId);
+  expect(replay.uploads).toHaveLength(3);
+  await expect(createSearch(festivalId, principal, key, { ...input, frames: 5 })).rejects.toMatchObject({
+    code: "CONFLICT",
+  });
+
+  const put = (url: string) =>
+    fetch(url, { method: "PUT", headers: { "content-type": "image/jpeg" }, body: Buffer.from(bytes) });
+  const [first, second, third] = created.uploads;
+  if (!first || !second || !third) throw new Error("Missing frame uploads");
+  expect((await put(first.url)).ok).toBe(true);
+  expect((await put(second.url)).ok).toBe(true);
+  await expect(completeSearch(festivalId, created.searchId, principal, "integration")).rejects.toMatchObject({
+    code: "CONFLICT",
+  });
+  expect((await put(third.url)).ok).toBe(true);
+  await completeSearch(festivalId, created.searchId, principal, "integration");
+  await runSearch(created.searchId);
+
+  const session = await db
+    .from("face_search_sessions")
+    .select("status, selfie_frames, selfie_deleted_at")
+    .eq("id", created.searchId)
+    .single();
+  expect(session.data).toMatchObject({ status: "COMPLETED", selfie_frames: 3 });
+  expect(session.data?.selfie_deleted_at).toBeTruthy();
+  const results = await searchResults(festivalId, created.searchId, principal, 30);
+  expect(results.items.map((row) => row.photoId)).toContain(photoId);
+  for (const frame of [0, 1, 2]) {
+    const object = await storage().verifyUploadedObject({
+      area: "selfies-temp",
+      festivalId,
+      key: `festivals/${festivalId}/searches/${created.searchId}/selfie${frame === 0 ? "" : `-${String(frame)}`}`,
+    });
+    expect(object).toBeNull();
+  }
+  await deleteSearch(festivalId, created.searchId, principal);
+});

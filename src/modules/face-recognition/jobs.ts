@@ -6,7 +6,7 @@ import { getEnv } from "@/shared/config/env";
 import { must } from "@/shared/database/errors";
 import { errors } from "@/shared/errors/app-error";
 import { embeddings, faceModel } from "./provider";
-import { removeSelfie, runSearch } from "./search.service";
+import { allSelfieFrames, removeSelfie, runSearch } from "./search.service";
 
 export const faceSearchJob = inngest.createFunction(
   {
@@ -132,13 +132,7 @@ export const faceMaintenanceJob = inngest.createFunction(
           .limit(100),
       );
       for (const task of tasks) {
-        await storage().deleteObjects([
-          {
-            area: "selfies-temp",
-            festivalId: task.festival_id,
-            key: `festivals/${task.festival_id}/searches/${task.search_id}/selfie`,
-          },
-        ]);
+        await storage().deleteObjects(allSelfieFrames(task.festival_id, task.search_id));
         const { error } = await db.from("selfie_cleanup_tasks").delete().eq("search_id", task.search_id);
         if (error) throw errors.dependencyUnavailable("Could not finish selfie cleanup.", error);
       }

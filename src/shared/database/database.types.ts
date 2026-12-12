@@ -2,7 +2,7 @@
 export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[]
 
 export type Database = {
-
+  
   "public": {
           Tables: {
             "ai_usage_logs": {
@@ -455,7 +455,7 @@ isOneToOne: false
                     "active"?: boolean,"created_at"?: string,"default_rules"?: NonNullable<Json>,"description"?: string,"display_name"?: string,"id"?: string,"required_rule_types"?: (string)[],"schema_version"?: number,"supported_rule_types"?: (string)[]
                   }
                   Relationships: [
-
+                    
                   ]
                 },"challenge_version_zones": {
                   Row: {
@@ -639,14 +639,14 @@ isOneToOne: false
                   ]
                 },"face_search_sessions": {
                   Row: {
-                    "completed_at": string | null,"consent_record_id": string,"created_at": string,"expires_at": string,"failure_reason": string | null,"festival_id": string,"guest_session_id": string | null,"id": string,"selfie_deleted_at": string | null,"selfie_expires_at": string | null,"selfie_storage_key": string | null,"status": Database["public"]['Enums']["face_search_status"],"updated_at": string,"user_id": string | null
+                    "completed_at": string | null,"consent_record_id": string,"created_at": string,"expires_at": string,"failure_reason": string | null,"festival_id": string,"guest_session_id": string | null,"id": string,"selfie_deleted_at": string | null,"selfie_expires_at": string | null,"selfie_frames": number,"selfie_storage_key": string | null,"status": Database["public"]['Enums']["face_search_status"],"updated_at": string,"user_id": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "completed_at"?: string | null,"consent_record_id": string,"created_at"?: string,"expires_at": string,"failure_reason"?: string | null,"festival_id": string,"guest_session_id"?: string | null,"id"?: string,"selfie_deleted_at"?: string | null,"selfie_expires_at"?: string | null,"selfie_storage_key"?: string | null,"status"?: Database["public"]['Enums']["face_search_status"],"updated_at"?: string,"user_id"?: string | null
+                    "completed_at"?: string | null,"consent_record_id": string,"created_at"?: string,"expires_at": string,"failure_reason"?: string | null,"festival_id": string,"guest_session_id"?: string | null,"id"?: string,"selfie_deleted_at"?: string | null,"selfie_expires_at"?: string | null,"selfie_frames"?: number,"selfie_storage_key"?: string | null,"status"?: Database["public"]['Enums']["face_search_status"],"updated_at"?: string,"user_id"?: string | null
                   }
                   Update: {
-                    "completed_at"?: string | null,"consent_record_id"?: string,"created_at"?: string,"expires_at"?: string,"failure_reason"?: string | null,"festival_id"?: string,"guest_session_id"?: string | null,"id"?: string,"selfie_deleted_at"?: string | null,"selfie_expires_at"?: string | null,"selfie_storage_key"?: string | null,"status"?: Database["public"]['Enums']["face_search_status"],"updated_at"?: string,"user_id"?: string | null
+                    "completed_at"?: string | null,"consent_record_id"?: string,"created_at"?: string,"expires_at"?: string,"failure_reason"?: string | null,"festival_id"?: string,"guest_session_id"?: string | null,"id"?: string,"selfie_deleted_at"?: string | null,"selfie_expires_at"?: string | null,"selfie_frames"?: number,"selfie_storage_key"?: string | null,"status"?: Database["public"]['Enums']["face_search_status"],"updated_at"?: string,"user_id"?: string | null
                   }
                   Relationships: [
                     {
@@ -1105,7 +1105,7 @@ isOneToOne: false
                     "created_at"?: string,"display_name"?: string | null,"id"?: string,"is_platform_admin"?: boolean,"updated_at"?: string
                   }
                   Relationships: [
-
+                    
                   ]
                 },"reward_allocations": {
                   Row: {
@@ -1215,7 +1215,7 @@ isOneToOne: false
                     "festival_id"?: string,"not_before"?: string,"search_id"?: string
                   }
                   Relationships: [
-
+                    
                   ]
                 },"stages": {
                   Row: {
@@ -1319,6 +1319,9 @@ isOneToOne: false
                            },
 "complete_face_search":
 { Args: { "p_embedding": string,"p_id": string,"p_model": string,"p_provider": string,"p_threshold": number }; Returns: undefined
+                           },
+"complete_face_search_scan":
+{ Args: { "p_embeddings": Json,"p_id": string,"p_model": string,"p_provider": string,"p_threshold": number }; Returns: undefined
                            },
 "create_challenge":
 { Args: { "p_asset_ids": (string)[],"p_brand_id": string,"p_correlation_id"?: string,"p_description": string,"p_ends_at": string,"p_festival_id": string,"p_gps_policy": string,"p_instructions": string,"p_max_attempts": number,"p_max_rewards": number,"p_max_winners": number,"p_requires_age": boolean,"p_rules": Json,"p_slug": string,"p_starts_at": string,"p_template_id": string,"p_title": string,"p_zone_ids": (string)[] }; Returns: string

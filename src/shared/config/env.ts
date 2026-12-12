@@ -67,7 +67,10 @@ const envSchema = z
     FACE_YUNET_MODEL: z.string().min(1).optional(),
     FACE_SFACE_MODEL: z.string().min(1).optional(),
     FACE_MODEL_VERSION: z.string().min(1).max(100).optional(),
-    FACE_PROVIDER: z.enum(["mock", "opencv"]).default("mock"),
+    FACE_PROVIDER: z.enum(["mock", "opencv", "remote"]).default("mock"),
+    /** FACE_PROVIDER=remote: URL of the OpenCV face function (api/face.py) and its shared secret. */
+    FACE_SERVICE_URL: z.url().optional(),
+    FACE_SERVICE_SECRET: z.string().min(32).optional(),
     FACE_MATCH_THRESHOLD: z.coerce.number().min(0.5).max(1).default(0.9),
     FACE_SEARCH_TTL_HOURS: z.coerce.number().int().min(1).max(168).default(24),
     FACE_CONSENT_VERSION: z.string().min(1).max(32).default("2026-12"),
@@ -88,6 +91,18 @@ const envSchema = z
         code: "custom",
         path: ["FACE_PROVIDER"],
         message: "OpenCV requires two model paths and a model version.",
+      });
+    }
+    if (
+      env.FEATURE_FACE_SEARCH_ENABLED &&
+      env.FACE_PROVIDER === "remote" &&
+      (!env.FACE_SERVICE_URL || !env.FACE_SERVICE_SECRET || !env.FACE_MODEL_VERSION)
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["FACE_PROVIDER"],
+        message:
+          "The remote face provider requires FACE_SERVICE_URL, FACE_SERVICE_SECRET and a model version.",
       });
     }
     if (env.APP_ENV === "production") {

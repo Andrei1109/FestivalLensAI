@@ -6,7 +6,9 @@ The feature remains disabled by default.
 Set `FACE_PROVIDER=opencv`, `FACE_PYTHON` to a Python interpreter with
 `opencv-python-headless`, and `FACE_YUNET_MODEL` / `FACE_SFACE_MODEL` to local ONNX files.
 Set `FACE_MODEL_VERSION` to identify the exact pair and calibrate `FACE_MATCH_THRESHOLD`
-on authorized images before production. Model binaries and real photos stay outside Git.
+on authorized images before production. Real photos stay outside Git. The public model pair is committed in `api/_models/` for the Vercel function (ADR-016).
+`FACE_PROVIDER=remote` sends the image to the Vercel Python function `api/face.py` (same code, see ADR-016);
+set `FACE_SERVICE_URL` and `FACE_SERVICE_SECRET`.
 `FACE_PROVIDER=mock` deterministically matches identical normalized images for synthetic development.
 
 Apply the discovery migration first. Trusted operators mark authorized source photos

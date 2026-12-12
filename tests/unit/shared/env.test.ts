@@ -89,6 +89,19 @@ describe("parseEnv", () => {
     ).toThrow(/REWARD_CODE_SECRET/);
   });
 
+  it("requires the service URL, secret and model version for the remote face provider", () => {
+    const remote = { ...base, FEATURE_FACE_SEARCH_ENABLED: "true", FACE_PROVIDER: "remote" };
+    expect(() => parseEnv(remote)).toThrow(/FACE_PROVIDER/);
+    expect(() => parseEnv({ ...remote, FACE_SERVICE_SECRET: "short" })).toThrow(/FACE_SERVICE_SECRET/);
+    const env = parseEnv({
+      ...remote,
+      FACE_SERVICE_URL: "https://example.test/api/face",
+      FACE_SERVICE_SECRET: "s".repeat(40),
+      FACE_MODEL_VERSION: "yunet-2023mar+sface-2021dec",
+    });
+    expect(env.FACE_PROVIDER).toBe("remote");
+  });
+
   it("treats empty values as unset", () => {
     const env = parseEnv({ ...base, OPENAI_VISION_MODEL: "", OPENAI_API_KEY: "  " });
     expect(env.OPENAI_VISION_MODEL).toBeUndefined();

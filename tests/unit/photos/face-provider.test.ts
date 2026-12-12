@@ -36,3 +36,62 @@ describe("synthetic face provider", () => {
     expect(same.vectors[0]).toHaveLength(128);
   });
 });
+
+describe("remote face provider", () => {
+  const env = {
+    APP_ENV: "staging",
+    APP_BASE_URL: "https://example.test",
+    PUBLIC_FRONTEND_URL: "https://example.test",
+    SUPABASE_URL: "https://example.supabase.co",
+    SUPABASE_ANON_KEY: "anon",
+    SUPABASE_SERVICE_ROLE_KEY: "service",
+    GUEST_SESSION_SECRET: "x".repeat(40),
+    REWARD_CODE_SECRET: "r".repeat(40),
+    INNGEST_DEV: "1",
+    FEATURE_FACE_SEARCH_ENABLED: "true",
+    FACE_PROVIDER: "remote",
+    FACE_SERVICE_URL: "https://faces.example.test/api/face",
+    FACE_SERVICE_SECRET: "s".repeat(40),
+    FACE_MODEL_VERSION: "yunet-2023mar+sface-2021dec",
+  };
+  const jpeg = () =>
+    sharp({ create: { width: 32, height: 32, channels: 3, background: "green" } })
+      .jpeg()
+      .toBuffer();
+  const configure = () => {
+    for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value);
+    resetEnvCacheForTests();
+  };
+
+  it("posts the normalized JPEG with the shared secret and validates the response", async () => {
+    configure();
+    const vector = Array.from({ length: 128 }, (_, i) => i / 128);
+    const fetchMock = vi.fn(() => Promise.resolve(Response.json({ count: 1, vectors: [vector] })));
+    vi.stubGlobal("fetch", fetchMock);
+    const result = await embeddings(await jpeg());
+    expect(result).toEqual({ count: 1, vectors: [vector] });
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe(env.FACE_SERVICE_URL);
+    expect(init.method).toBe("POST");
+    expect(init.headers).toMatchObject({
+      "content-type": "image/jpeg",
+      "x-face-secret": env.FACE_SERVICE_SECRET,
+    });
+    vi.unstubAllGlobals();
+  });
+
+  it("fails closed on HTTP errors and malformed vectors", async () => {
+    configure();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => Promise.resolve(new Response("{}", { status: 500 }))),
+    );
+    await expect(embeddings(await jpeg())).rejects.toMatchObject({ code: "DEPENDENCY_UNAVAILABLE" });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => Promise.resolve(Response.json({ count: 1, vectors: [[1, 2]] }))),
+    );
+    await expect(embeddings(await jpeg())).rejects.toMatchObject({ code: "DEPENDENCY_UNAVAILABLE" });
+    vi.unstubAllGlobals();
+  });
+});
