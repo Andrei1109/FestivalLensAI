@@ -131,6 +131,14 @@ test("guest camera capture submits once and completes the real search pipeline",
   const page = await browser.newPage({ permissions: ["camera"] });
   try {
     await rememberTracks(page);
+    let releaseResults: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      releaseResults = resolve;
+    });
+    await page.route("**/face-searches/*/results?*", async (route) => {
+      await gate;
+      await route.continue();
+    });
     let creates = 0;
     page.on("request", (request) => {
       if (request.method() === "POST" && request.url().endsWith("/face-searches")) creates++;
@@ -147,12 +155,31 @@ test("guest camera capture submits once and completes the real search pipeline",
     });
     expect(((await created).postDataJSON() as { frames: number }).frames).toBe(1);
     await stopped(page);
+    await expect(page.getByRole("heading", { name: "Finding your photos" })).toBeVisible();
+    await expect
+      .poll(() =>
+        page
+          .locator(".scan-print img")
+          .evaluateAll((nodes) =>
+            nodes.some(
+              (n) => n instanceof HTMLImageElement && n.src.startsWith("blob:") && n.naturalWidth > 0,
+            ),
+          ),
+      )
+      .toBe(true);
+    await expect(page.getByText("Getting your gallery ready…")).toBeVisible({ timeout: 30000 });
+    await expect(page.locator(".scan-print img")).toHaveAttribute("src", /^blob:/);
+    releaseResults();
     // The fake camera shows no real face, so the server ends in "no photos" or "try that again".
     const finished = page.getByRole("heading", {
       name: /^(No photos yet|No photos found|Try that again|\d+ photos? of you)$/,
     });
     await expect(finished).toBeVisible({ timeout: 45000 });
     expect(creates).toBe(1);
+    await page.getByRole("link", { name: "Take another selfie" }).click();
+    await expect(capture).toBeEnabled();
+    await page.goBack();
+    await expect(finished).toBeVisible();
     await page.reload();
     await expect(finished).toBeVisible({ timeout: 10000 });
   } finally {
@@ -196,6 +223,13 @@ test("large picker selfie retries completion without another transfer or a false
   ).toBeVisible({ timeout: 45000 });
   expect(puts).toBe(1);
   expect(completes).toBe(2);
+  await expect(page.getByRole("link", { name: "Take another selfie" })).toBeVisible();
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Upload a selfie" }).click();
+  await (await chooser).setFiles({ name: "retry.png", mimeType: "image/png", buffer });
+  await expect.poll(() => completes, { timeout: 15000 }).toBe(3);
+  await expect(page).toHaveURL(/\/find-photos$/);
+  expect(puts).toBe(2);
   await page.goBack();
   await expect(page).not.toHaveURL(/\/selfie$/);
 });

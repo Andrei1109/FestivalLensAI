@@ -1,5 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { APIRequestContext, Page } from "@playwright/test";
+import { readFile } from "node:fs/promises";
+import { unzipSync } from "fflate";
 import { randomUUID } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import type { Database } from "../../src/shared/database/database.types";
@@ -253,8 +255,12 @@ test("guest upload, moderation and artist favorites use the real stack", async (
       await viewer.getByRole("button", { name: "Festival photo of you" }).click();
       await viewer.getByRole("button", { name: "Continue with 1" }).click();
       const download = viewer.waitForEvent("download");
-      await viewer.getByRole("button", { name: "Save to phone" }).click({ timeout: 18000 });
-      expect((await download).suggestedFilename()).toMatch(/^festival-photo-1\.(jpe?g|webp|png)$/);
+      await viewer.getByRole("button", { name: "Download ZIP" }).click({ timeout: 18000 });
+      const archive = await download;
+      expect(archive.suggestedFilename()).toBe("FestivalLens-" + slug + ".zip");
+      const entries = unzipSync(await readFile(await archive.path()));
+      expect(Object.keys(entries)).toEqual(["festival-photo-001.jpg"]);
+      expect(Buffer.from(entries["festival-photo-001.jpg"] ?? []).equals(await image.body())).toBe(true);
       await viewer.goto(`/f/${slug}/find-photos/privacy`);
       viewer.once("dialog", (dialog) => dialog.accept());
       await viewer.getByRole("button", { name: "Delete my face search" }).click();
@@ -441,16 +447,22 @@ test("brand owner publishes a challenge and redeems the earned reward", async ({
           }),
         ),
       });
+      const choose = async () => {
+        await expect(fan.getByRole("heading", { name: "We can’t open your camera" })).toBeVisible();
+        const opened = fan.waitForEvent("filechooser");
+        await fan.locator("button", { hasText: "Choose a photo" }).click();
+        await (await opened).setFiles(await entry());
+      };
       // The headless fan has no camera, so the photo comes from "Choose a photo".
       await fanContext.setGeolocation({ latitude: 44.4, longitude: 26.1, accuracy: 100 });
-      await fan.getByLabel("Choose a photo").setInputFiles(await entry());
+      await choose();
       await expect(fan.getByText(/not precise enough/)).toBeVisible();
       await fanContext.setGeolocation({ latitude: 43, longitude: 26.1, accuracy: 5 });
-      await fan.getByLabel("Choose a photo").setInputFiles(await entry());
+      await choose();
       await expect(fan.getByRole("heading", { name: "You are outside the challenge zone" })).toBeVisible();
-      await fan.getByRole("button", { name: "Try again" }).click();
       await fanContext.setGeolocation({ latitude: 44.4, longitude: 26.1, accuracy: 5 });
-      await fan.getByLabel("Choose a photo").setInputFiles(await entry());
+      await fan.getByRole("button", { name: "Try again" }).click();
+      await choose();
       await expect(fan).toHaveURL(/\/check\/[0-9a-f-]+$/);
       await expect(fan.getByRole("heading", { name: "Reward unlocked" })).toBeVisible({ timeout: 25_000 });
       await expect(fan.getByRole("heading", { name: rewardTitle })).toBeVisible();

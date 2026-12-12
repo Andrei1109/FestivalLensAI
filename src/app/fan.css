@@ -1094,61 +1094,6 @@
 }
 
 /* C2 · Searching (238:999) */
-.fan .fan-steps {
-  display: grid;
-  gap: 10px;
-  margin: 34px 0 0;
-  padding: 0;
-  list-style: none;
-}
-.fan-steps li {
-  position: relative;
-  height: 70px;
-  border-radius: 20px;
-  background: #f4f2f5;
-}
-.fan-steps li > span {
-  position: absolute;
-  top: 17px;
-  left: 16px;
-  display: grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 18px;
-  background: var(--fan-yellow);
-  font: 700 17px/1 var(--fan-text);
-}
-.fan-steps li.active > span {
-  animation: fan-pulse 1.2s ease-in-out infinite alternate;
-}
-.fan-steps li.waiting > span {
-  background: #e4e1e6;
-}
-@keyframes fan-pulse {
-  to {
-    opacity: 0.45;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .fan-steps li.active > span {
-    animation: none;
-  }
-}
-.fan-steps strong {
-  position: absolute;
-  top: 15px;
-  left: 66px;
-  font: 600 16px/normal var(--fan-text);
-}
-.fan-steps small {
-  position: absolute;
-  top: 39px;
-  left: 66px;
-  color: #55525a;
-  font: 400 13px/normal var(--fan-text);
-}
-
 /* C2c · Get the alert (237:15405) */
 .fan-alert-card {
   position: relative;

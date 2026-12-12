@@ -10,6 +10,7 @@ import { cameraIssueText, useCamera } from "../face-scan";
 import Link from "next/link";
 import { BackButton, BackLink, PosterTape } from "./kit";
 import { TitledScreen } from "./browse";
+import { selectionFiles, makeArchive } from "./archive";
 import { usePreview } from "./preview";
 import { PhotoSkeleton } from "./kit";
 import { prepareSelfie } from "./selfie";
@@ -103,10 +104,9 @@ export function FanFindPhotos({
 }) {
   const search = useSearch(festivalId);
   const { frame, setFrame } = usePreview();
-  const finished = search.check.data?.status === "COMPLETED" || search.check.data?.status === "FAILED";
   useEffect(() => {
-    if (finished && step !== "selfie") setFrame(null);
-  }, [finished, setFrame, step]);
+    if (step !== "selfie" && search.loaded && search.participant.ready && !search.job) setFrame(null);
+  }, [step, search.loaded, search.participant.ready, search.job, setFrame]);
   if (!enabled)
     return (
       <FanError
@@ -125,17 +125,7 @@ export function FanFindPhotos({
     return <Consent base={base} festivalId={festivalId} version={version} search={search} privacy />;
   if (step === "notify") return <Notify base={base} festivalId={festivalId} />;
   if (step === "selfie")
-    return (
-      <Selfie
-        base={base}
-        festivalId={festivalId}
-        version={version}
-        search={search}
-        onFrame={(file) => {
-          setFrame(URL.createObjectURL(file));
-        }}
-      />
-    );
+    return <Selfie base={base} festivalId={festivalId} version={version} search={search} />;
   if (!search.loaded || !search.participant.ready) return <SearchLoading base={base} />;
   if (!search.job) return <Consent base={base} festivalId={festivalId} version={version} search={search} />;
   if (search.check.isPaused || isOffline(search.check.error))
@@ -259,13 +249,11 @@ function Selfie({
   festivalId,
   version,
   search,
-  onFrame,
 }: {
   base: string;
   festivalId: string;
   version: string;
   search: SearchState;
-  onFrame: (file: File) => void;
 }) {
   const router = useRouter();
   const [scanning, setScanning] = useState(false);
@@ -274,7 +262,7 @@ function Selfie({
   const attempt = useRef<{ key: string; file: File; uploaded: boolean; session?: Search } | null>(null);
   const lock = useRef(false);
   const [stage, setStage] = useState("");
-  const [preview, setPreview] = useState<string | null>(null);
+  const { frame: preview, setFrame: setPreview, pending } = usePreview();
   const alive = useRef(true);
   const mounted = () => alive.current;
   useEffect(() => {
@@ -283,17 +271,16 @@ function Selfie({
       alive.current = false;
     };
   }, []);
-  useEffect(
-    () => () => {
-      if (preview) URL.revokeObjectURL(preview);
-    },
-    [preview],
-  );
   const picker = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (sessionStorage.getItem(consentKey(festivalId)) !== version) router.replace(`${base}/find-photos`);
-    else setScanning(true);
-  }, [base, festivalId, router, version]);
+    else if (search.participant.ready && !lock.current) {
+      const chosen = pending.current;
+      pending.current = null;
+      if (chosen) void submit(chosen, true);
+      else setScanning(true);
+    }
+  }, [base, festivalId, router, version, search.participant.ready, pending]);
 
   async function submit(source?: File, fromPicker = false) {
     if (lock.current || !search.participant.ready) return;
@@ -304,11 +291,11 @@ function Selfie({
     try {
       if (source) {
         attempt.current = null;
-        setPreview(null);
+        setPreview(URL.createObjectURL(source));
         setStage("Preparing your photo…");
         const file = fromPicker ? await prepareSelfie(source) : source;
         if (!mounted()) return;
-        setPreview(URL.createObjectURL(file));
+
         attempt.current = { key: crypto.randomUUID(), file, uploaded: false };
       }
       const current = attempt.current;
@@ -338,7 +325,7 @@ function Selfie({
       if (result.status === "AWAITING_SELFIE" || result.status === "PROCESSING")
         await participant.call(api + "/" + result.searchId + "/complete", mutation("POST"));
       if (!mounted()) return;
-      onFrame(current.file);
+
       search.remember(result.searchId);
       router.replace(base + "/find-photos");
     } catch (problem) {
@@ -522,14 +509,52 @@ function Selfie({
   );
 }
 
+function RetryActions({ base }: { base: string }) {
+  const { pending } = usePreview();
+  const picker = useRef<HTMLInputElement>(null);
+  const router = useRouter();
+  const target = base + "/find-photos/selfie";
+  return (
+    <div className="retry-options">
+      <Link
+        className="fan-button secondary"
+        href={target}
+        onClick={() => {
+          pending.current = null;
+        }}
+      >
+        Take another selfie
+      </Link>
+      <input
+        hidden
+        ref={picker}
+        type="file"
+        aria-label="Choose another selfie"
+        accept="image/jpeg,image/png,image/webp"
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          event.target.value = "";
+          if (!file) return;
+          pending.current = file;
+          router.push(target);
+        }}
+      />
+      <button
+        type="button"
+        className="fan-button pink"
+        onClick={() => {
+          picker.current?.click();
+        }}
+      >
+        Upload a selfie
+      </button>
+    </div>
+  );
+}
+
 /** C1b · Selfie unclear (237:15132): the server rejected the selfie or the scan. */
 function Retry({ base, search, frame }: { base: string; search: SearchState; frame: string | null }) {
-  const router = useRouter();
   const reason = search.check.data?.failureReason ?? "";
-  const again = () => {
-    search.forget();
-    router.push(`${base}/find-photos/selfie`);
-  };
   if (reason === "INVALID_SELFIE")
     return (
       <FanError
@@ -540,9 +565,7 @@ function Retry({ base, search, frame }: { base: string; search: SearchState; fra
         text="Move to better light and take off sunglasses or hats."
         tip="Hold the phone at eye level."
       >
-        <button type="button" className="fan-button primary" onClick={again}>
-          Scan again
-        </button>
+        <RetryActions base={base} />
         <Link className="fan-button secondary" href={`${base}/gallery`}>
           Browse the gallery
         </Link>
@@ -578,9 +601,7 @@ function Retry({ base, search, frame }: { base: string; search: SearchState; fra
         </ul>
       </div>
       <div className="fan-actions">
-        <button type="button" className="fan-button primary" onClick={again}>
-          Take another selfie
-        </button>
+        <RetryActions base={base} />
       </div>
     </TitledScreen>
   );
@@ -619,7 +640,21 @@ function SlowConnection() {
   );
 }
 
-function SearchLoading({ base }: { base: string }) {
+function SearchLoading({ base, gallery = false }: { base: string; gallery?: boolean }) {
+  const { frame } = usePreview();
+  if (frame)
+    return (
+      <TitledScreen
+        base={base}
+        active="home"
+        back={base}
+        tape={["AI LOOKS FOR YOU"]}
+        title="Finding your photos"
+      >
+        <ScanPoster frame={frame} />
+        <SearchSteps gallery={gallery} />
+      </TitledScreen>
+    );
   return (
     <TitledScreen base={base} active="home" back={base} tape={["AI LOOKS FOR YOU"]} title="Your photos">
       <PhotoSkeleton />
@@ -627,6 +662,28 @@ function SearchLoading({ base }: { base: string }) {
   );
 }
 
+function SearchSteps({ gallery }: { gallery: boolean }) {
+  return (
+    <div className="match-progress" role="status">
+      <ol aria-label="Search progress">
+        {["Selfie", "Matching", "Gallery"].map((label, i) => {
+          const current = gallery ? 2 : 1;
+          return (
+            <li
+              key={label}
+              aria-current={current === i ? "step" : undefined}
+              className={i < current ? "complete" : ""}
+            >
+              <span>{i < current ? "✓" : i === current ? "✦" : i + 1}</span>
+              {label}
+            </li>
+          );
+        })}
+      </ol>
+      <p>{gallery ? "Getting your gallery ready…" : "Looking through festival photos…"}</p>
+    </div>
+  );
+}
 function Searching({
   base,
   festivalId,
@@ -647,28 +704,17 @@ function Searching({
     new Notification("Your festival photos are ready", { body: "Open FestivalLens to see them." });
   }, [festivalId, status]);
   const pending = data?.pendingPhotos ?? 0;
-  const steps: [string, string, "done" | "active" | "waiting"][] = [
-    ["Selfie received", "Upload complete", "done"],
-    [
-      "Looking for matches",
-      pending ? `${String(pending)} new photos still processing` : "Checking festival photos",
-      "active",
-    ],
-    ["Building your gallery", "Next", "waiting"],
-  ];
   return (
-    <TitledScreen base={base} active="home" back={base} tape={["AI LOOKS FOR YOU"]} title="Searching">
+    <TitledScreen
+      base={base}
+      active="home"
+      back={base}
+      tape={["AI LOOKS FOR YOU"]}
+      title="Finding your photos"
+    >
       <ScanPoster frame={frame} />
-      <ol className="fan-steps" aria-label="Search progress">
-        {steps.map(([title, text, state]) => (
-          <li key={title} className={state}>
-            <span aria-hidden="true">{state === "done" ? "✓" : state === "active" ? "✦" : "3"}</span>
-            <strong>{title}</strong>
-            <small>{text}</small>
-          </li>
-        ))}
-      </ol>
-      {!search.check.error && <SlowConnection />}
+      <SearchSteps gallery={false} />
+      {pending > 0 && <p className="fan-note">{pending} more photos are being indexed.</p>}
       {search.check.error && !isOffline(search.check.error) && (
         <p className="fan-note" role="alert">
           {message(search.check.error)}
@@ -742,20 +788,7 @@ function Notify({ base, festivalId }: { base: string; festivalId: string }) {
 
 /** C2b · No photos yet (237:15265). */
 function NoPhotos({ base, search }: { base: string; search: SearchState }) {
-  const router = useRouter();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
   const pending = Boolean(search.check.data?.pendingPhotos);
-  async function retry() {
-    setBusy(true);
-    try {
-      await search.withdraw();
-      router.push(`${base}/find-photos/selfie`);
-    } catch (problem) {
-      setError(message(problem));
-      setBusy(false);
-    }
-  }
   return (
     <TitledScreen
       base={base}
@@ -804,15 +837,8 @@ function NoPhotos({ base, search }: { base: string; search: SearchState }) {
           </p>
         </>
       )}
-      {error && (
-        <p role="alert" className="fan-form-error">
-          {error}
-        </p>
-      )}
       <div className="fan-actions">
-        <button type="button" className="fan-button primary" disabled={busy} onClick={() => void retry()}>
-          {busy ? "Preparing…" : pending ? "Search again" : "Retake selfie"}
-        </button>
+        <RetryActions base={base} />
         <Link className="fan-button secondary" href={`${base}/gallery`}>
           Browse the gallery
         </Link>
@@ -857,6 +883,10 @@ function Found({ base, search }: { base: string; search: SearchState }) {
       window.clearTimeout(timer);
     };
   }, [waiting]);
+  const { setFrame } = usePreview();
+  useEffect(() => {
+    if (results.isSuccess) setFrame(null);
+  }, [results.isSuccess, setFrame]);
   if (!rows.length && (results.error || results.isPaused))
     return (
       <FanOffline
@@ -866,7 +896,7 @@ function Found({ base, search }: { base: string; search: SearchState }) {
         }}
       />
     );
-  if (results.isPending) return <SearchLoading base={base} />;
+  if (results.isPending) return <SearchLoading base={base} gallery />;
   const empty = results.isSuccess && !rows.length && !results.hasNextPage;
   const count = String(rows.length) + (results.hasNextPage ? "+" : "");
   const picked = selected
@@ -948,6 +978,7 @@ function Found({ base, search }: { base: string; search: SearchState }) {
         </p>
       )}
       <div className="fan-actions">
+        {!selecting && <RetryActions base={base} />}
         {rows.length > 0 && !selecting && (
           <button
             type="button"
@@ -988,23 +1019,6 @@ function Found({ base, search }: { base: string; search: SearchState }) {
   );
 }
 
-async function blobs(search: SearchState, photos: Match[]) {
-  const { participant, api, job } = search;
-  return Promise.all(
-    photos.map(async (photo, index) => {
-      const { url } = await participant.call<{ url: string }>(
-        `${api}/${job ?? ""}/results/${photo.photoId}/download`,
-        mutation("POST"),
-      );
-      const response = await fetch(url, { referrerPolicy: "no-referrer" });
-      if (!response.ok) throw new Error("The photo could not be downloaded.");
-      const blob = await response.blob();
-      const type = blob.type || "image/jpeg";
-      return new File([blob], `festival-photo-${String(index + 1)}.${type.split("/")[1] ?? "jpg"}`, { type });
-    }),
-  );
-}
-
 function Share({
   base,
   search,
@@ -1020,7 +1034,38 @@ function Share({
   const [notice, setNotice] = useState<string | null>(null);
   const allowed = photos.filter((photo) => photo.canDownload);
   const blocked = photos.length - allowed.length;
+  const [progress, setProgress] = useState("");
+  const selection = useRef<ReturnType<typeof selectionFiles> | null>(null);
+  const controller = useRef<AbortController | null>(null);
+  const key = allowed.map((p) => p.photoId).join(",");
+  const {
+    participant: { call },
+    api,
+    job,
+  } = search;
+  useEffect(() => {
+    if (!key || !job) return;
+    const abort = new AbortController();
+    controller.current = abort;
+    const batch = selectionFiles(call, api + "/" + job + "/results", key.split(","), abort.signal);
+    selection.current = batch;
+    batch.prepare();
+    return () => {
+      abort.abort();
+      selection.current = null;
+    };
+  }, [key, call, api, job]);
+  async function collect() {
+    const batch = selection.current;
+    if (!batch) throw new Error("Open your selection again.");
+    const update = (done: number) => {
+      setProgress("Preparing " + String(done) + " of " + String(allowed.length));
+    };
+    update(0);
+    return batch.collect(update);
+  }
   const run = (work: () => Promise<string | null>) => {
+    if (busy) return;
     setBusy(true);
     setNotice(null);
     void work()
@@ -1030,6 +1075,7 @@ function Share({
         setNotice(message(problem));
       })
       .finally(() => {
+        setProgress("");
         setBusy(false);
       });
   };
@@ -1060,7 +1106,9 @@ function Share({
           {allowed.length ? "Save or share your " + countLabel(allowed.length) : "Your private gallery"}
         </h2>
         <p className="fan-share-sub">
-          {allowed.length ? "Private until you share them." : "The festival link keeps your photos private."}
+          {allowed.length
+            ? "One ZIP with your selected photos."
+            : "The festival link keeps your photos private."}
         </p>
       </div>
       {notice && (
@@ -1068,7 +1116,7 @@ function Share({
           {notice}
         </p>
       )}
-      <div className="fan-actions fan-share-actions">
+      <div className="fan-actions fan-share-actions" aria-live="polite">
         {allowed.length > 0 && (
           <>
             <button
@@ -1077,20 +1125,26 @@ function Share({
               disabled={busy}
               onClick={() => {
                 run(async () => {
-                  for (const file of await blobs(search, allowed)) {
-                    const link = document.createElement("a");
-                    link.href = URL.createObjectURL(file);
-                    link.download = file.name;
-                    link.click();
-                    setTimeout(() => {
-                      URL.revokeObjectURL(link.href);
-                    }, 1000);
-                  }
-                  return `Saved ${String(allowed.length)} photos.${skipped}`;
+                  const abort = controller.current;
+                  if (!abort) throw new Error("Open your selection again.");
+                  const files = await collect();
+                  setProgress("Creating ZIP…");
+                  const archive = await makeArchive(files, abort.signal);
+                  abort.signal.throwIfAborted();
+                  const link = document.createElement("a");
+                  link.href = URL.createObjectURL(archive);
+                  link.download = "FestivalLens-" + (base.split("/").at(-1) ?? "photos") + ".zip";
+                  document.body.append(link);
+                  link.click();
+                  link.remove();
+                  window.setTimeout(() => {
+                    URL.revokeObjectURL(link.href);
+                  }, 60000);
+                  return "ZIP download started." + skipped;
                 });
               }}
             >
-              Save to phone
+              {progress || "Download ZIP"}
             </button>
             <button
               type="button"
@@ -1098,7 +1152,7 @@ function Share({
               disabled={busy}
               onClick={() => {
                 run(async () => {
-                  const files = await blobs(search, allowed);
+                  const files = await collect();
                   if (!("canShare" in navigator) || !navigator.canShare({ files }))
                     return "Sharing photos is not supported on this device. Save them first.";
                   await navigator.share({ files });

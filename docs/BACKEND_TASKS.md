@@ -362,3 +362,7 @@ Verification for this update: 74 unit tests, 50 integration tests and 105 pgTAP 
 ## 2026-12-12 · Indexarea fotografiilor de grup
 
 - **REVIEW** · Păstrăm rezoluția DISPLAY la indexare. Impactul asupra potrivirilor reale rămâne de măsurat pe date autorizate.
+
+## 2026-12-12 · Fluxul de căutare și export
+
+- **REVIEW** · Cameră și fișier la repetare, previzualizare temporară, descărcarea selecției într-un ZIP cu autorizarea existentă. 77 teste unitare și 16 E2E trecute. Durata pe rețeaua fizică a festivalului rămâne nemăsurată.
