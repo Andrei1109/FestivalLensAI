@@ -683,7 +683,11 @@ function Stream({ base }: { base: string }) {
           </Link>
         </div>
         <Feedback error={recent.error}>
-          {recent.data?.items.length === 0 ? "No approved photos yet." : null}
+          {recent.isPending
+            ? "Loading photos…"
+            : recent.data?.items.length === 0
+              ? "No approved photos yet."
+              : null}
         </Feedback>
         <div className="stream-grid">
           {recent.data?.items.map((p) =>

@@ -4,6 +4,22 @@ import { usePathname } from "next/navigation";
 import logo from "./intro-logo.json";
 
 const reduce = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+// Browsers can disable storage independently of motion preferences.
+function seen(key: string) {
+  try {
+    return Boolean(sessionStorage.getItem(key));
+  } catch {
+    return true;
+  }
+}
+function remember(key: string) {
+  try {
+    sessionStorage.setItem(key, "seen");
+  } catch {
+    // A storage quota should never block navigation or reward display.
+  }
+}
+
 const names: Record<string, string> = {
   menu: "Menu",
   gallery: "Gallery",
@@ -55,10 +71,12 @@ export function FanMotion() {
       if (event.detail) {
         const ripple = document.createElement("i");
         ripple.className = "fan-ripple";
-        ripple.style.left = event.clientX + "px";
-        ripple.style.top = event.clientY + "px";
+        ripple.style.left = `${event.clientX}px`;
+        ripple.style.top = `${event.clientY}px`;
         document.body.append(ripple);
-        window.setTimeout(() => ripple.remove(), 520);
+        window.setTimeout(() => {
+          ripple.remove();
+        }, 520);
       }
       if (
         target instanceof HTMLAnchorElement &&
@@ -90,8 +108,12 @@ export function FanMotion() {
     }
     const line = document.querySelector(".fan-tape b")?.textContent || "FestivalLens AI";
     setWipe({ title, line });
-    const timer = window.setTimeout(() => setWipe(null), 1200);
-    return () => window.clearTimeout(timer);
+    const timer = window.setTimeout(() => {
+      setWipe(null);
+    }, 1200);
+    return () => {
+      window.clearTimeout(timer);
+    };
   }, [path]);
   if (!wipe) return null;
   return (
@@ -121,7 +143,7 @@ export function Intro() {
   useEffect(() => {
     const button = intro.current;
     if (!button) return;
-    if (reduce() || sessionStorage.getItem("festivallens.intro") === "seen") {
+    if (reduce() || seen("festivallens.intro")) {
       button.hidden = true;
       return;
     }
@@ -131,11 +153,11 @@ export function Intro() {
     const finish = () => {
       button.hidden = true;
       home?.classList.remove("intro-playing");
-      sessionStorage.setItem("festivallens.intro", "seen");
+      remember("festivallens.intro");
     };
     const timer = window.setTimeout(() => {
       button.hidden = true;
-      sessionStorage.setItem("festivallens.intro", "seen");
+      remember("festivallens.intro");
     }, 3650);
     button.addEventListener("click", finish);
     return () => {
@@ -170,9 +192,9 @@ export function Celebration({ id }: { id: string }) {
     const node = ref.current;
     if (!node || reduce()) return;
     const key = `festivallens.celebrated.${id}`;
-    if (sessionStorage.getItem(key)) return;
+    if (seen(key)) return;
     const timer = window.setTimeout(() => {
-      sessionStorage.setItem(key, "1");
+      remember(key);
       node.hidden = false;
       const w = node.clientWidth,
         h = node.clientHeight;

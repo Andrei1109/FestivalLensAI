@@ -1260,3 +1260,9 @@ pgTAP `004` acoperă:
 
 - După push și raportarea stării am verificat 75 teste unitare, 53 de integrare, 117 verificări pgTAP și 13 teste Playwright trecute. Build, typecheck și format au trecut. Am corectat cele 7 constatări inițiale ESLint și am reverificat lint și typecheck. Pe Vercel am confirmat accesul pentru ambele roluri, câte un festival afișat și 45 de configurații fără scroll orizontal la nivelul paginii.
 - Accesul Git la steffynano-web/festivallens-ai a fost refuzat. Am folosit resursele, CSS și JavaScript din festivallens-demo.vercel.app și PDF-ul FestivalLens-animatii. Am adaptat intro, bannerele, fotografiile în straturi, tranzițiile și feedbackul interacțiunilor pentru componentele existente, cu suport pentru reducerea mișcării. Am schimbat imaginile grele în WebP și am ajustat geometria headerului. Datele rămân cele ale API-ului. Am separat rezultatele goale de cele în curs și am adăugat acțiuni de moderare în overview.
+
+### Verificare după 88f0a43
+
+- Vercel a raportat „Deployment has completed”. Am capturat pe site intro-ul la focus și la afișarea sloganului, Home și tranziția spre Privacy. Pe 45 de configurații ale paginilor publice, admin și organizator am măsurat 0 px depășire orizontală la nivel de document înainte și după hover. Verificarea suplimentară după încărcarea miniaturilor a confirmat prezența streamului și a controlului de moderare.
+- Build și typecheck au trecut. Playwright: 15 passed (40.6s), inclusiv intro, reducerea mișcării, accesul la cameră și eliberarea fluxului video. Vitest: 75 passed, 53 passed. pgTAP: Files=7, Tests=117, Result: PASS. ESLint a semnalat 5 erori în motion.tsx, iar format:check a semnalat tabelul de ecrane. Am corectat ambele și referința A4 din tabel.
+- Am ancorat radarul de avatarul căutării, am permis meniului de tabletă să continue pe rândul următor și am adăugat feedback pe durata încărcării pozelor. Am tratat indisponibilitatea sessionStorage pentru animații.

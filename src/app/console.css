@@ -784,10 +784,12 @@ dialog {
   }
   .rail-links {
     flex-direction: row;
-    overflow-x: auto;
+    flex-wrap: wrap;
     padding: 5px;
   }
   .rail-links a {
+    gap: 7px;
+    padding-inline: 10px;
     white-space: nowrap;
   }
   .rail .rail-parent {
