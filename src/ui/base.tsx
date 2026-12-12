@@ -7,42 +7,53 @@ import { useSession } from "./session";
 import { useQuery } from "@tanstack/react-query";
 import type { Account } from "./session";
 
-export function Header() {
-  const session = useSession();
-  return (
-    <header className="top">
-      <Link className="logo" href="/" aria-label="FestivalLens, acasă">
-        <span className="logo-mark" aria-hidden="true">
-          ✷
-        </span>
-        <span>
-          FestivalLens<span className="logo-dot">.</span>
-        </span>
-      </Link>
-      <Link className="button outline small" href={session.identity ? "/account" : "/auth/login"}>
-        {session.identity ? "Contul meu" : "Intră în cont"} <span aria-hidden="true">↗</span>
-      </Link>
-    </header>
-  );
-}
 export function Frame({
   children,
   variant = "default",
+  tape = "FestivalLens",
+  badge,
 }: {
   children: ReactNode;
-  variant?: "default" | "home" | "festival" | "auth" | "work";
+  variant?: "default" | "home" | "auth" | "work";
+  tape?: string;
+  badge?: string;
 }) {
+  const { identity } = useSession();
+  const path = usePathname();
   return (
-    <>
-      <Header />
+    <div className="console">
+      <header className="console-header">
+        <div aria-hidden="true" className="console-pattern">
+          {Array.from({ length: 32 }, (_, index) => (
+            <img key={index} src={index % 2 ? "/ui/texture-b.svg" : "/ui/texture-a.svg"} alt="" />
+          ))}
+        </div>
+        <Link
+          className="console-badge"
+          href={
+            variant === "auth"
+              ? "/"
+              : identity
+                ? "/account"
+                : variant === "work"
+                  ? `/auth/login?next=${encodeURIComponent(path)}`
+                  : "/auth/login"
+          }
+        >
+          {badge ?? (identity ? "My account" : "Log in")}
+        </Link>
+        <div aria-hidden="true" className="console-tape">
+          {Array.from({ length: 20 }, (_, i) => (
+            <span key={i}>
+              {tape} <b>✦</b>
+            </span>
+          ))}
+        </div>
+      </header>
       <main id="content" className={`container frame-${variant}`}>
         {children}
       </main>
-      <footer className="footer">
-        <Link href="/">FestivalLens AI</Link>
-        <span className="checker" aria-hidden="true" />
-      </footer>
-    </>
+    </div>
   );
 }
 export function Masthead({ label, children }: { label?: string; children: ReactNode }) {
@@ -57,7 +68,7 @@ export function Feedback({ error, children }: { error?: unknown; children?: Reac
   if (error)
     return (
       <p className="feedback error" role="alert">
-        {error instanceof Error ? error.message : "Ceva nu a funcționat."}
+        {error instanceof Error ? error.message : "Something went wrong."}
       </p>
     );
   return children ? (
@@ -68,21 +79,21 @@ export function Feedback({ error, children }: { error?: unknown; children?: Reac
 }
 export function Status({ value }: { value?: string | null }) {
   const labels: Record<string, string> = {
-    ACTIVE: "Activ",
-    PUBLISHED: "Publicat",
-    COMPLETED: "Procesat",
-    PENDING_REVIEW: "În moderare",
-    APPROVED: "Aprobat",
-    REJECTED: "Respins",
-    HIDDEN: "Ascuns",
-    PENDING: "În așteptare",
-    FAILED: "Eșuat",
-    PROCESSING: "În procesare",
-    QUEUED: "În coadă",
-    DRAFT: "Ciornă",
-    ENDED: "Încheiat",
-    ARCHIVED: "Arhivat",
-    REDEEMED: "Revendicat",
+    ACTIVE: "Active",
+    PUBLISHED: "Published",
+    COMPLETED: "Processed",
+    PENDING_REVIEW: "Needs review",
+    APPROVED: "Approved",
+    REJECTED: "Rejected",
+    HIDDEN: "Hidden",
+    PENDING: "Pending",
+    FAILED: "Failed",
+    PROCESSING: "Processing",
+    QUEUED: "Queued",
+    DRAFT: "Draft",
+    ENDED: "Ended",
+    ARCHIVED: "Archived",
+    REDEEMED: "Redeemed",
   };
   const tone =
     value && ["ACTIVE", "PUBLISHED", "COMPLETED", "APPROVED", "REDEEMED"].includes(value)
@@ -109,21 +120,21 @@ export function useAccount() {
 export function Protected({ children }: { children: ReactNode }) {
   const { ready, identity } = useSession();
   const path = usePathname();
-  if (!ready) return <Feedback>Se pregătește sesiunea…</Feedback>;
+  if (!ready) return <Feedback>Preparing your session…</Feedback>;
   if (!identity)
     return (
       <section className="panel">
-        <h2>Intră în cont</h2>
-        <p>Ai nevoie de o sesiune pentru această pagină.</p>
+        <h2>Log in</h2>
+        <p>Log in to access this page.</p>
         <Link className="button" href={`/auth/login?next=${encodeURIComponent(path)}`}>
-          Autentificare
+          Log in
         </Link>
       </section>
     );
   return children;
 }
 export function date(value: string, zone?: string) {
-  return new Intl.DateTimeFormat("ro-RO", { dateStyle: "medium", timeStyle: "short", timeZone: zone }).format(
+  return new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: zone }).format(
     new Date(value),
   );
 }

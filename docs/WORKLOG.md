@@ -1248,3 +1248,10 @@ pgTAP `004` acoperă:
     - prima rulare: 12/13; artistul a picat pe bug-ul `{ items }`;
     - după fix: `festival.spec.ts` **5/5**, inclusiv B7 și fluxul real de artist; restul suitei (8 teste de cameră) trecuse în rularea anterioară.
   - Screenshot-urile cu API mock-uit (Ar1, Ar2, Ar2b, Ar3, Ar4, Ar5, B7 înainte și după validare) se potrivesc cu Figma, cu abaterile de mai sus.
+
+## 2026-12-12 · Integrare Section 1 și pregătire test
+
+- Ownerul a cerut explicit UI, push și apoi teste. Am făcut fast-forward de la 298045a la c105860. Înainte de modificări, pnpm typecheck a ieșit cu cod 0.
+- Figma MCP a returnat Section 1 (220:20881), inclusiv frame-urile 390 px pentru fan, artist și staff, respectiv 1280 px pentru organizator și brand. Am folosit capturi pentru comparație și am descărcat elementele vizuale pentru login, indicatori și șabloane. Am înlocuit stilurile street-pink și pagina de intrare, am conectat datele live, QR, zonele, invitațiile, moderarea și șabloanele la serviciile existente. Niciun endpoint nou. Nu am schimbat hook-ul camerei sau modulele Developer 2.
+- Staging: cinci festivaluri Postman PUBLISHED înainte. Am identificat albumul anterior prin scriptul folosit pentru folderul WhatsApp și hash-uri SHA-256 (60 din 66 JPEG prezente). Ownerul a precizat să păstrăm exemplul existent. Am păstrat ID-ul, am redenumit festivalul Beach Please (beach-please) și am arhivat celelalte patru prin transition_festival_status. Rezultat citit din DB: 1 PUBLISHED, 4 ARCHIVED, 93 fotografii în album, 42 APPROVED și INDEXED. Nu am reîncărcat imagini sau rulat analiză biometrică. Am confirmat autentificarea adminului existent și a unui organizator separat, fără drepturi admin. Datele de acces sunt locale, în afara repo-ului, mod 0600.
+- GitHub raporta „Deployment has completed” pentru c105860. GET public pentru beach-please a dat numele corect și ruta de upload a răspuns HTTP 200. QR-urile locale sunt pentru pagina festivalului și upload. Testele modificărilor sunt programate după push.

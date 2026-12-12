@@ -48,9 +48,9 @@ function SubmissionScreen({ id }: { id?: string }) {
   const item = detail.data;
   return (
     <>
-      <Masthead>{id ? "Starea participării" : "Participările mele"}</Masthead>
+      <Masthead>{id ? "Submission status" : "My submissions"}</Masthead>
       <Feedback error={detail.error ?? list.error ?? error}>
-        {(id ? detail : list).isPending ? "Se încarcă…" : null}
+        {(id ? detail : list).isPending ? "Loading…" : null}
       </Feedback>
       {item && (
         <article className="panel stack">
@@ -75,13 +75,13 @@ function SubmissionScreen({ id }: { id?: string }) {
             <button
               className="button outline"
               onClick={() => {
-                if (confirm("Retragi accesul brandului la fotografie?"))
+                if (confirm("Revoke brand access to the photo?"))
                   void call(`/submissions/${item.submissionId}/sponsor-access`, mutation("DELETE"))
                     .then(() => detail.refetch())
                     .catch(setError);
               }}
             >
-              Retrage accesul brandului
+              Revoke brand access
             </button>
           )}
           <Link className="button" href="/account/rewards">
@@ -98,7 +98,7 @@ function SubmissionScreen({ id }: { id?: string }) {
               <Status value={row.rewardStatus} />
             </Link>
           ))}
-          {list.data?.items.length === 0 && <Feedback>Nu ai participări în acest cont.</Feedback>}
+          {list.data?.items.length === 0 && <Feedback>You have no submissions yet.</Feedback>}
         </div>
       )}
     </>
@@ -114,9 +114,9 @@ function RewardScreen() {
   });
   return (
     <>
-      <Masthead>Recompense</Masthead>
+      <Masthead>Rewards</Masthead>
       <Feedback error={rewards.error ?? error}>
-        {feedback || (rewards.isPending ? "Se încarcă…" : null)}
+        {feedback || (rewards.isPending ? "Loading…" : null)}
       </Feedback>
       <div className="grid">
         {rewards.data?.items.map((item) => (
@@ -137,19 +137,19 @@ function RewardScreen() {
                       void navigator.clipboard
                         .writeText(code)
                         .then(() => {
-                          setFeedback("Cod copiat.");
+                          setFeedback("Code copied.");
                         })
                         .catch(setError);
                   }}
                 >
-                  Copiază codul
+                  Copy code
                 </button>
               </>
             )}
           </article>
         ))}
       </div>
-      {rewards.data?.items.length === 0 && <Feedback>Nu ai recompense în acest cont.</Feedback>}
+      {rewards.data?.items.length === 0 && <Feedback>You have no rewards yet.</Feedback>}
     </>
   );
 }

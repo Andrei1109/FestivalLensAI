@@ -1,7 +1,9 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
 import { Feedback, Status, useAccount } from "./base";
+import { GeometryField } from "./geometry";
 import { PhotoGrid } from "./festival";
 import type { Photo } from "./festival";
 import { mutation } from "./http";
@@ -22,23 +24,51 @@ import type { Field, Row } from "./workspace";
 const input = (name: string, label: string) => field(name, label, "text", true);
 const time = (name: string, label: string, required = false) =>
   field(name, label, "datetime-local", required);
-const nameFields = [input("name", "Denumire"), field("description", "Descriere", "textarea")];
+const nameFields = [input("name", "Name"), field("description", "Description", "textarea")];
 const zones = ["FESTIVAL_BOUNDARY", "STAGE", "EXTERNAL"];
 const lifecycle = ["DRAFT", "PUBLISHED", "ACTIVE", "ENDED", "ARCHIVED"];
 const sections = [
-  ["overview", "Privire de ansamblu"],
-  ["settings", "Configurare"],
-  ["zones", "Zone"],
-  ["program", "Program"],
-  ["team", "Echipă"],
-  ["partners", "Branduri"],
-  ["photos", "Fotografii"],
-  ["moderation", "Moderare"],
-  ["gallery", "Galerie"],
-  ["challenges", "Provocări"],
-  ["submissions", "Participări"],
-  ["activity", "Activitate"],
+  ["overview", "Overview"],
+  ["settings", "Festival"],
+  ["partners", "Brands"],
+  ["program", "Artists"],
+  ["photos", "Photos"],
+  ["challenges", "Challenges"],
+  ["activity", "Activity"],
 ];
+const related: Record<string, string> = {
+  zones: "settings",
+  team: "settings",
+  gallery: "photos",
+  moderation: "photos",
+  submissions: "challenges",
+};
+function AddDialog({ title, children }: { title: string; children: React.ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button
+        className="button add-trigger"
+        onClick={() => {
+          setOpen(true);
+          ref.current?.showModal();
+        }}
+      >
+        {title}
+      </button>
+      <dialog aria-label={title} ref={ref} onClose={() => setOpen(false)}>
+        <div className="actions">
+          <h2>{title}</h2>
+          <button className="button outline small" onClick={() => ref.current?.close()}>
+            Close
+          </button>
+        </div>
+        {open && children}
+      </dialog>
+    </>
+  );
+}
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section className="panel stack">
@@ -53,35 +83,36 @@ function Finder({ admin }: { admin: boolean }) {
     <div className="stack">
       <Feedback error={account.error} />
       {admin && account.data?.isPlatformAdmin && (
-        <Section title="Adaugă un festival">
+        <Section title="Add a festival">
           <ActionForm
             path="/festivals"
-            title="Creează festivalul"
+            title="Create festival"
             fields={[
               ...nameFields,
-              input("slug", "Cod public"),
-              input("timezone", "Fus orar IANA"),
-              time("startsAt", "Început (ora locală a browserului)", true),
-              time("endsAt", "Final (ora locală a browserului)", true),
-              input("organizerUserId", "ID-ul contului organizatorului"),
+              input("slug", "Public code"),
+              input("timezone", "IANA time zone"),
+              time("startsAt", "Starts (browser time)", true),
+              time("endsAt", "Ends (browser time)", true),
+              input("organizerUserId", "Organizer account ID"),
             ]}
           />
         </Section>
       )}
       {admin && account.data && !account.data.isPlatformAdmin && (
-        <Feedback>Este necesar accesul de administrator al platformei.</Feedback>
+        <Feedback>Platform administrator access required.</Feedback>
       )}
       <DataList
         path="/festivals"
+        filter={(row) => row.status !== "ARCHIVED"}
         render={(row) => (
           <>
             <h2>{scalar(row.name)}</h2>
             <Display row={row} keys={["status", "timezone", "startsAt", "endsAt"]} />
             <div className="actions">
               <Link className="button outline small" href={`/organizer/festivals/${scalar(row.id)}`}>
-                Deschide spațiul
+                Open workspace
               </Link>
-              <Link href={`/f/${scalar(row.slug)}`}>Pagină publică</Link>
+              <Link href={`/f/${scalar(row.slug)}`}>Public page</Link>
             </div>
           </>
         )}
@@ -89,91 +120,114 @@ function Finder({ admin }: { admin: boolean }) {
     </div>
   );
 }
-function QR({ base }: { base: string }) {
-  const { call } = useSession();
+function QR({ base, slug }: { base: string; slug: string }) {
+  const image = useWork<Blob>(`${base}/qr?format=png`);
   const [url, setUrl] = useState("");
-  const [error, setError] = useState<unknown>(null);
-  useEffect(
-    () => () => {
-      if (url) URL.revokeObjectURL(url);
-    },
-    [url],
-  );
+  useEffect(() => {
+    if (!image.data) return;
+    const src = URL.createObjectURL(image.data);
+    setUrl(src);
+    return () => URL.revokeObjectURL(src);
+  }, [image.data]);
   return (
-    <Section title="QR de intrare">
-      <button
-        className="button"
-        onClick={() => {
-          setError(null);
-          void call<Blob>(`${base}/qr?format=png`)
-            .then((blob) => {
-              setUrl(URL.createObjectURL(blob));
-            })
-            .catch(setError);
-        }}
-      >
-        Generează codul QR
-      </button>
-      {url && (
-        <>
-          <img src={url} alt="Cod QR pentru intrarea în festival" width="220" height="220" />
-          <a className="link" href={url} download="festival-qr.png">
-            Descarcă QR
+    <section className="entrance">
+      <div>
+        <p className="eyebrow">Entrance QR</p>
+        <h3>
+          <Link href={`/f/${slug}`}>/f/{slug}</Link>
+        </h3>
+        <Feedback error={image.error} />
+        {url && (
+          <a href={url} download={`${slug}.png`}>
+            Download QR
           </a>
-        </>
-      )}
-      <Feedback error={error} />
-    </Section>
+        )}
+      </div>
+      {url && <img src={url} width="108" height="108" alt="Festival entrance QR code" />}
+    </section>
   );
+}
+function localTime(value: unknown) {
+  const date = new Date(scalar(value));
+  return Number.isNaN(date.getTime())
+    ? ""
+    : new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 }
 function Setup({ base }: { base: string }) {
   const item = useWork<Row>(base);
+  const stages = useWork<{ items: Row[] }>(`${base}/stages`);
+  const zones = useWork<{ items: Row[] }>(`${base}/zones`);
+  const boundary = zones.data?.items.find((row) => row.kind === "FESTIVAL_BOUNDARY");
   const info = item.data;
   return (
     <div className="stack">
-      <Feedback error={item.error}>{item.isPending ? "Se încarcă festivalul…" : null}</Feedback>
+      <Feedback error={item.error ?? stages.error ?? zones.error}>
+        {item.isPending ? "Loading festival…" : null}
+      </Feedback>
       {info && (
         <div className="split">
-          <Section title="Detalii festival">
-            <Display
-              row={info}
-              keys={[
-                "name",
-                "slug",
-                "description",
-                "timezone",
-                "startsAt",
-                "endsAt",
-                "uploadOpensAt",
-                "uploadClosesAt",
-                "status",
-              ]}
-            />
+          <section className="stack setup">
             <ActionForm
               path={base}
               method="PATCH"
-              title="Salvează modificările"
+              title="Save festival"
               fields={[
-                field("name", "Nume"),
-                field("description", "Descriere", "textarea"),
-                field("timezone", "Fus orar IANA"),
-                time("startsAt", "Început"),
-                time("endsAt", "Final"),
-                time("uploadOpensAt", "Deschide încărcarea"),
-                time("uploadClosesAt", "Închide încărcarea"),
+                { ...field("name", "Festival name"), initial: scalar(info.name) },
+                { ...time("startsAt", "Starts"), initial: localTime(info.startsAt) },
+                { ...time("endsAt", "Ends"), initial: localTime(info.endsAt) },
               ]}
             />
-          </Section>
+            <p className="eyebrow">Stages</p>
+            <div className="actions">
+              {stages.data?.items.map((stage) => (
+                <span className="status" key={scalar(stage.id)}>
+                  {scalar(stage.name)}
+                </span>
+              ))}
+              <Link className="button small outline" href={`/organizer${base}/program?tab=stages`}>
+                + Add
+              </Link>
+            </div>
+            <QR base={base} slug={scalar(info.slug)} />
+            <details className="panel">
+              <summary>Upload window and details</summary>
+              <Display row={info} keys={["timezone", "uploadOpensAt", "uploadClosesAt", "description"]} />
+              <ActionForm
+                path={base}
+                method="PATCH"
+                title="Update details"
+                fields={[
+                  field("description", "Description", "textarea"),
+                  field("timezone", "IANA time zone"),
+                  time("uploadOpensAt", "Uploads open"),
+                  time("uploadClosesAt", "Uploads close"),
+                ]}
+              />
+            </details>
+          </section>
           <div className="stack">
-            <QR base={base} />
-            <Section title="Starea festivalului">
+            <section className="panel quiet">
+              <h2>Festival zone</h2>
+              {boundary && (
+                <GeometryField
+                  name="preview"
+                  preview
+                  initial={JSON.stringify(boundary.geometry ?? {})}
+                  required={false}
+                />
+              )}
+              <Link className="button" href={`/organizer${base}/zones`}>
+                {boundary ? "Edit zone" : "Draw zone"}
+              </Link>
+            </section>
+            <Section title="Festival status">
+              <Status value={scalar(info.status)} />
               <ActionForm
                 path={`${base}/status`}
-                title="Schimbă starea"
-                fields={[select("status", "Stare", lifecycle)]}
+                title="Change status"
+                fields={[select("status", "Status", lifecycle)]}
+                confirmText="Change festival status?"
               />
-              <ActionForm path={`${base}/publish`} title="Publică" confirmText="Publici festivalul?" />
-              <ActionForm path={`${base}/archive`} title="Arhivează" confirmText="Arhivezi festivalul?" />
             </Section>
           </div>
         </div>
@@ -182,18 +236,18 @@ function Setup({ base }: { base: string }) {
   );
 }
 function Zones({ base }: { base: string }) {
-  const geometry = field("geometry", "Geometrie GeoJSON", "geometry", true);
+  const geometry = field("geometry", "GeoJSON geometry", "geometry", true);
   return (
     <div className="stack">
-      <Section title="Adaugă o zonă">
+      <Section title="Add zone">
         <p>
-          Delimitează evenimentul cu zona FESTIVAL_BOUNDARY înainte de publicarea provocărilor. Include în
-          contur și zonele apropiate în care accepți participări.
+          Set the festival boundary before publishing challenges. Include nearby areas where participation is
+          allowed.
         </p>
         <ActionForm
           path={`${base}/zones`}
-          title="Creează zona"
-          fields={[input("name", "Denumire"), select("kind", "Tip de zonă", zones), geometry]}
+          title="Create zone"
+          fields={[input("name", "Name"), select("kind", "Zone type", zones), geometry]}
         />
       </Section>
       <DataList
@@ -203,21 +257,21 @@ function Zones({ base }: { base: string }) {
             <h2>{scalar(row.name)}</h2>
             <Display row={row} keys={["id", "kind", "status"]} />
             <details>
-              <summary>Editează zona</summary>
+              <summary>Edit zone</summary>
               <ActionForm
                 path={`${base}/zones/${scalar(row.id)}`}
                 method="PATCH"
-                title="Salvează zona"
+                title="Save zone"
                 fields={[
-                  field("name", "Denumire"),
+                  field("name", "Name"),
                   { ...geometry, initial: JSON.stringify(row.geometry ?? {}, null, 2) },
                 ]}
               />
               <ActionForm
                 path={`${base}/zones/${scalar(row.id)}`}
                 method="DELETE"
-                title="Arhivează zona"
-                confirmText="Arhivezi această zonă?"
+                title="Archive zone"
+                confirmText="Archive this zone?"
               />
             </details>
           </>
@@ -226,36 +280,62 @@ function Zones({ base }: { base: string }) {
     </div>
   );
 }
+function CreatePartner({ base, fields, brand = false }: { base: string; fields: Field[]; brand?: boolean }) {
+  const [created, setCreated] = useState("");
+  const kind = brand ? "brand" : "artist";
+  if (created)
+    return (
+      <div className="stack">
+        <Feedback>Operation complete.</Feedback>
+        <ActionForm
+          path={brand ? `/brands/${created}/invitations` : `${base}/invitations`}
+          title="Create invitation"
+          fixed={brand ? { brandRole: "OWNER" } : { role: "ARTIST", artistId: created }}
+          fields={[field("email", brand ? "Work email" : "Manager email", "email", true)]}
+          output={(row) => <InviteLink row={row} brand={brand} />}
+        />
+      </div>
+    );
+  return (
+    <ActionForm
+      path={`${base}/${kind}s`}
+      title={`Add ${kind}`}
+      fields={fields}
+      afterSave={(row) => setCreated(scalar(row.artistId ?? row.id))}
+    />
+  );
+}
 function Program({ base }: { base: string }) {
-  const [tab, setTab] = useState("stages");
-  const stage = [...nameFields, field("zoneId", "ID zonă")];
-  const artist = [input("name", "Numele artistului"), field("bio", "Biografie", "textarea")];
+  const params = useSearchParams();
+  const [tab, setTab] = useState(params.get("tab") === "stages" ? "stages" : "artists");
+  const stage = [...nameFields, field("zoneId", "Zone ID")];
+  const artist = [input("name", "Artist name"), field("bio", "Biography", "textarea")];
   const performance = [
-    input("stageId", "ID scenă"),
-    input("artistId", "ID artist"),
-    time("startsAt", "Început", true),
-    time("endsAt", "Final", true),
-    field("allowOutsideFestivalWindow", "Permite program în afara ferestrei festivalului", "checkbox"),
+    input("stageId", "Stage ID"),
+    input("artistId", "Artist ID"),
+    time("startsAt", "Starts", true),
+    time("endsAt", "Ends", true),
+    field("allowOutsideFestivalWindow", "Allow performances outside festival hours", "checkbox"),
   ];
   const config: Record<string, { title: string; fields: Field[]; update: Field[] }> = {
     stages: {
-      title: "Scene",
+      title: "Stages",
       fields: stage,
       update: [
-        field("name", "Denumire"),
-        field("description", "Descriere", "textarea"),
-        field("zoneId", "ID zonă"),
+        field("name", "Name"),
+        field("description", "Description", "textarea"),
+        field("zoneId", "Zone ID"),
       ],
     },
     artists: {
-      title: "Artiști",
+      title: "Artists",
       fields: artist,
-      update: [field("name", "Nume"), field("bio", "Biografie", "textarea")],
+      update: [field("name", "Name"), field("bio", "Biography", "textarea")],
     },
     performances: {
-      title: "Spectacole",
+      title: "Shows",
       fields: performance,
-      update: [field("stageId", "ID scenă"), time("startsAt", "Început"), time("endsAt", "Final")],
+      update: [field("stageId", "Stage ID"), time("startsAt", "Starts"), time("endsAt", "Ends")],
     },
   };
   const active = config[tab];
@@ -277,44 +357,42 @@ function Program({ base }: { base: string }) {
           </button>
         ))}
       </div>
-      <Section title={`Adaugă · ${active.title}`}>
-        <ActionForm key={tab} path={path} title="Adaugă" fields={active.fields} />
-      </Section>
+      <AddDialog
+        key={tab}
+        title={tab === "artists" ? "Add artist" : tab === "stages" ? "Add stage" : "Add performance"}
+      >
+        {tab === "artists" ? (
+          <CreatePartner base={base} fields={artist} />
+        ) : (
+          <ActionForm key={tab} path={path} title="Add" fields={active.fields} />
+        )}
+      </AddDialog>
       <DataList
+        layout="directory"
+        key={tab}
         path={path}
         render={(row) => {
-          const id = scalar(row.id ?? row.artistId ?? row.performanceId);
+          const id = scalar(row.performanceId ?? row.id ?? row.artistId);
           return (
             <>
               <Display
                 row={row}
-                keys={[
-                  "name",
-                  "artistName",
-                  "id",
-                  "artistId",
-                  "stageId",
-                  "startsAt",
-                  "endsAt",
-                  "status",
-                  "archivedAt",
-                ]}
+                keys={["name", "artistName", "startsAt", "endsAt", "status", "archivedAt"]}
               />
               <details>
-                <summary>Modifică</summary>
-                <ActionForm path={`${path}/${id}`} method="PATCH" title="Salvează" fields={active.update} />
+                <summary>Edit</summary>
+                <Display row={row} keys={["id", "artistId", "stageId"]} />
+                <ActionForm path={`${path}/${id}`} method="PATCH" title="Save" fields={active.update} />
                 <ActionForm
                   path={`${path}/${id}`}
                   method="PATCH"
-                  title={
-                    tab === "stages" ? "Arhivează" : tab === "artists" ? "Revocă" : "Anulează spectacolul"
-                  }
+                  title={tab === "stages" ? "Archive" : tab === "artists" ? "Revoke" : "Cancel show"}
                   fixed={
                     tab === "stages"
                       ? { archived: true }
                       : { status: tab === "artists" ? "REVOKED" : "CANCELLED" }
                   }
-                  confirmText="Confirmi schimbarea stării?"
+                  confirmText="Confirm this status change?"
                 />
               </details>
             </>
@@ -327,19 +405,19 @@ function Program({ base }: { base: string }) {
 function Team({ base }: { base: string }) {
   return (
     <div className="stack">
-      <Section title="Invită un organizator sau artist">
+      <Section title="Invite an organizer or artist">
         <ActionForm
           path={`${base}/invitations`}
-          title="Creează invitația"
+          title="Create invitation"
           fields={[
-            field("email", "E-mail", "email", true),
-            select("role", "Rol", ["ORGANIZER", "ARTIST"]),
-            field("artistId", "ID artist, dacă este cazul"),
+            field("email", "Email", "email", true),
+            select("role", "Role", ["ORGANIZER", "ARTIST"]),
+            field("artistId", "Artist ID, if applicable"),
           ]}
           output={(row) => <InviteLink row={row} />}
         />
       </Section>
-      <Section title="Invitații">
+      <Section title="Invitations">
         <DataList
           path={`${base}/invitations`}
           render={(row) => (
@@ -348,14 +426,14 @@ function Team({ base }: { base: string }) {
               <ActionForm
                 path={`${base}/invitations/${scalar(row.invitationId ?? row.id)}`}
                 method="DELETE"
-                title="Revocă invitația"
-                confirmText="Revoci invitația?"
+                title="Revoke invitation"
+                confirmText="Revoke this invitation?"
               />
             </>
           )}
         />
       </Section>
-      <Section title="Membri">
+      <Section title="Members">
         <DataList
           path={`${base}/members`}
           render={(row) => (
@@ -364,8 +442,8 @@ function Team({ base }: { base: string }) {
               <ActionForm
                 path={`${base}/members/${scalar(row.memberId ?? row.membershipId ?? row.id)}`}
                 method="DELETE"
-                title="Elimină membrul"
-                confirmText="Elimini membrul din festival?"
+                title="Remove member"
+                confirmText="Remove this member from the festival?"
               />
             </>
           )}
@@ -377,31 +455,32 @@ function Team({ base }: { base: string }) {
 function Partners({ base }: { base: string }) {
   return (
     <div className="stack">
-      <Section title="Adaugă un brand">
-        <ActionForm
-          path={`${base}/brands`}
-          title="Adaugă brandul"
-          fields={[...nameFields, input("slug", "Cod brand"), field("websiteUrl", "Site HTTPS")]}
+      <AddDialog title="Add brand">
+        <CreatePartner
+          brand
+          base={base}
+          fields={[...nameFields, input("slug", "Brand code"), field("websiteUrl", "Website (HTTPS)")]}
         />
-      </Section>
+      </AddDialog>
       <DataList
+        layout="directory"
         path={`${base}/brands`}
         render={(row) => {
           const id = scalar(row.brandId ?? row.id);
           const path = `${base}/brands/${id}`;
           return (
             <>
-              <Display row={row} keys={["name", "slug", "status", "festivalStatus", "brandId"]} />
+              <Display row={row} keys={["name", "slug", "festivalStatus"]} />
               <div className="actions">
-                <Link href={`/brand/${id}`}>Spațiu brand →</Link>
+                <Link href={`/brand/${id}`}>Brand workspace →</Link>
               </div>
               <details>
-                <summary>Acces și zone</summary>
+                <summary>Access and zones</summary>
                 <ActionForm
                   path={`${path}/status`}
                   method="PUT"
-                  title="Salvează starea"
-                  fields={[select("status", "Stare", ["ACTIVE", "INACTIVE", "REVOKED"])]}
+                  title="Save status"
+                  fields={[select("status", "Status", ["ACTIVE", "INACTIVE", "REVOKED"])]}
                 />
                 <DataList
                   path={`${path}/zones`}
@@ -410,10 +489,10 @@ function Partners({ base }: { base: string }) {
                 <ActionForm
                   path={`${path}/zones`}
                   method="PUT"
-                  title="Înlocuiește lista de zone"
-                  fields={[field("zoneIds", "ID-uri zone separate prin spațiu", "list")]}
+                  title="Replace zones"
+                  fields={[field("zoneIds", "Zone IDs separated by spaces", "list")]}
                   fixed={{ zoneIds: [] }}
-                  confirmText="Înlocuiești lista completă de zone?"
+                  confirmText="Replace the entire zone list?"
                 />
               </details>
             </>
@@ -438,15 +517,22 @@ function Photos({ id, section }: { id: string; section: string }) {
     <>
       {festival.data?.slug && (
         <Link className="button" href={`/f/${festival.data.slug}/upload`}>
-          Încarcă fotografii
+          Upload photos
         </Link>
       )}
-      <Feedback error={data.error ?? festival.error}>
-        {data.isPending ? "Se încarcă fotografiile…" : null}
-      </Feedback>
-      {data.data?.items.length === 0 && <Feedback>Nu există fotografii în această vizualizare.</Feedback>}
+      <Feedback error={data.error ?? festival.error}>{data.isPending ? "Loading photos…" : null}</Feedback>
+      {data.data?.items.length === 0 && <Feedback>No photos here yet.</Feedback>}
       <PhotoGrid
-        items={data.data?.items ?? []}
+        items={
+          section === "gallery"
+            ? (data.data?.items ?? []).map((row) => ({
+                ...row,
+                processingStatus: "COMPLETED",
+                moderationStatus: "APPROVED",
+                reasonCodes: [],
+              }))
+            : (data.data?.items ?? [])
+        }
         download={async (photoId) => {
           const result = await call<{ url: string }>(
             `/festivals/${id}/photos/${photoId}/download`,
@@ -456,46 +542,38 @@ function Photos({ id, section }: { id: string; section: string }) {
         }}
         action={(item) => (
           <details>
-            <summary>Acțiuni de moderare</summary>
+            <summary>Moderation actions</summary>
             {(item.moderationStatus === "PENDING_REVIEW" || item.moderationStatus === "PENDING") &&
               (["approve", "reject"] as const).map((action) => (
                 <ActionForm
                   key={action}
                   path={`${base}/photos/${item.photoId}/${action}`}
-                  title={action === "approve" ? "Aprobă" : "Respinge"}
-                  fields={[field("reason", "Motiv", "textarea")]}
-                  confirmText="Confirmi decizia de moderare?"
+                  title={action === "approve" ? "Approve" : "Reject"}
+                  fields={[field("reason", "Reason", "textarea")]}
+                  confirmText="Confirm this moderation decision?"
                 />
               ))}
             {item.moderationStatus === "APPROVED" && (
               <>
                 <ActionForm
                   path={`${base}/photos/${item.photoId}/hide`}
-                  title="Ascunde"
-                  fields={[field("reason", "Motiv", "textarea")]}
-                  confirmText="Ascunzi fotografia?"
+                  title="Hide"
+                  fields={[field("reason", "Reason", "textarea")]}
+                  confirmText="Hide this photo?"
                 />
                 <ActionForm
                   path={`${base}/photos/${item.photoId}/discovery`}
                   method="PUT"
-                  title="Înlocuiește regulile de vizibilitate"
+                  title="Update visibility"
                   fields={[
-                    field("eligible", "Eligibilă pentru căutare", "checkbox"),
-                    field(
-                      "publicMatching",
-                      "Permite potriviri fără cont pentru participanții festivalului",
-                      "checkbox",
-                    ),
-                    field(
-                      "allowDownload",
-                      "Permite descărcarea potrivirilor pentru lista de acces",
-                      "checkbox",
-                    ),
-                    field("rightsConfirmed", "Confirm drepturile pentru această fotografie", "checkbox"),
-                    field("audience", "Identificatori user:… sau guest:…", "list"),
+                    field("eligible", "Eligible for search", "checkbox"),
+                    field("publicMatching", "Allow guests to find matches at this festival", "checkbox"),
+                    field("allowDownload", "Allow listed participants to download matches", "checkbox"),
+                    field("rightsConfirmed", "I have the rights to this photo", "checkbox"),
+                    field("audience", "User or guest identifiers (user:… or guest:…)", "list"),
                   ]}
                   fixed={{ audience: [] }}
-                  confirmText="Înlocuiești lista de acces pentru căutare?"
+                  confirmText="Replace access permissions for this photo?"
                 />
               </>
             )}
@@ -509,15 +587,88 @@ function Photos({ id, section }: { id: string; section: string }) {
             setPage(data.data.nextCursor ?? null);
           }}
         >
-          Pagina următoare
+          Next page
         </button>
       )}
     </>
   );
 }
+function Tabs({ root, selected, tabs }: { root: string; selected: string; tabs: Record<string, string> }) {
+  return (
+    <div className="actions">
+      {Object.entries(tabs).map(([id, label]) => (
+        <Link
+          className={`button small ${id === selected ? "" : "outline"}`}
+          aria-current={id === selected ? "page" : undefined}
+          key={id}
+          href={`${root}/${id}`}
+        >
+          {label}
+        </Link>
+      ))}
+    </div>
+  );
+}
+function Stream({ base }: { base: string }) {
+  const recent = useWork<{ items: Photo[] }>(
+    `${base}/photos?moderationStatus=APPROVED&limit=8`,
+    true,
+    () => 30000,
+  );
+  const queue = useWork<{ items: Photo[] }>(`${base}/moderation?limit=1`, true, () => 30000);
+  const photo = queue.data?.items[0];
+  return (
+    <div className="overview-grid">
+      <div className="panel">
+        <div className="actions">
+          <h3>Live photo stream</h3>
+          <Link className="status status-positive" href={`${base}/photos`}>
+            View all
+          </Link>
+        </div>
+        <Feedback error={recent.error}>
+          {recent.data?.items.length === 0 ? "No approved photos yet." : null}
+        </Feedback>
+        <div className="stream-grid">
+          {recent.data?.items.map((p) =>
+            p.thumbnailUrl ? (
+              <img
+                key={p.photoId}
+                src={p.thumbnailUrl}
+                alt="Approved festival photo"
+                referrerPolicy="no-referrer"
+              />
+            ) : null,
+          )}
+        </div>
+      </div>
+      <aside className="review-card">
+        <p className="eyebrow">Needs review</p>
+        <Feedback error={queue.error} />
+        {photo?.thumbnailUrl && (
+          <img src={photo.thumbnailUrl} alt="Photo awaiting review" referrerPolicy="no-referrer" />
+        )}
+        <h3>
+          {photo
+            ? photo.reasonCodes.join(" · ").replaceAll("_", " ").toLowerCase() || "Manual review"
+            : queue.isPending
+              ? "Loading…"
+              : queue.error
+                ? "Queue unavailable"
+                : "All caught up"}
+        </h3>
+        <Link className="button" href={`${base}/moderation`}>
+          Review photos
+        </Link>
+      </aside>
+    </div>
+  );
+}
 function Overview({ base }: { base: string }) {
   const item = useWork<Row & { photos: Record<string, number>; uploaders: Row; members: Row }>(
     `${base}/stats/overview`,
+    true,
+    () => 30000,
   );
   const [range, setRange] = useState({ from: "", to: "" });
   const hasRange = Boolean(range.from && range.to && range.from < range.to);
@@ -530,14 +681,14 @@ function Overview({ base }: { base: string }) {
     <div className="stack">
       <Feedback error={item.error} />
       {item.data && (
-        <Section title="Indicatori festival">
+        <>
           <div className="metric-grid">
             {(
               [
-                ["total", "Fotografii"],
-                ["pendingReview", "În moderare"],
-                ["approved", "Aprobate"],
-                ["rejected", "Respinse"],
+                ["total", "Photos"],
+                ["approved", "Approved"],
+                ["rejected", "Rejected"],
+                ["pendingReview", "Needs review"],
               ] as const
             ).map(([key, label]) => (
               <article className="metric" key={key}>
@@ -546,17 +697,20 @@ function Overview({ base }: { base: string }) {
               </article>
             ))}
           </div>
-          <Display
-            row={item.data}
-            keys={["stages", "artists", "performances", "artistMatchedPhotos", "generatedAt"]}
-          />
-          <Display row={item.data.uploaders} keys={["accounts", "guests"]} />
-        </Section>
+          <Stream base={base} />
+          <Section title="Festival activity">
+            <Display
+              row={item.data}
+              keys={["stages", "artists", "performances", "artistMatchedPhotos", "generatedAt"]}
+            />
+            <Display row={item.data.uploaders} keys={["accounts", "guests"]} />
+          </Section>
+        </>
       )}
-      <Section title="Fotografii pe zile">
+      <Section title="Daily uploads">
         <div className="actions">
           <label className="field">
-            De la
+            From
             <input
               type="date"
               value={range.from}
@@ -566,7 +720,7 @@ function Overview({ base }: { base: string }) {
             />
           </label>
           <label className="field">
-            Până la
+            To
             <input
               type="date"
               value={range.to}
@@ -576,33 +730,33 @@ function Overview({ base }: { base: string }) {
             />
           </label>
         </div>
-        <Feedback error={series.error}>{hasRange && series.isPending ? "Se încarcă datele…" : null}</Feedback>
-        {!hasRange && <p className="muted">Alege un interval pentru a vedea numărul încărcărilor pe zi.</p>}
+        <Feedback error={series.error}>{hasRange && series.isPending ? "Loading data…" : null}</Feedback>
+        {!hasRange && <p className="muted">Choose dates to see daily uploads.</p>}
         {series.data && (
           <>
             {series.data.uploads.length ? (
-              <div className="daily-chart" role="group" aria-label="Încărcări pe zi">
+              <div className="daily-chart" role="group" aria-label="Uploads by day">
                 {series.data.uploads.map((point) => (
                   <div className="daily-chart-row" key={point.t}>
                     <time dateTime={point.t}>
-                      {new Intl.DateTimeFormat("ro-RO", { dateStyle: "medium", timeZone: "UTC" }).format(
+                      {new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeZone: "UTC" }).format(
                         new Date(point.t),
                       )}
                     </time>
-                    <meter min={0} max={maxUploads} value={point.count} aria-label="Număr fotografii" />
+                    <meter min={0} max={maxUploads} value={point.count} aria-label="Photo count" />
                     <strong>{point.count}</strong>
                   </div>
                 ))}
               </div>
             ) : (
-              <Feedback>Nu s-au încărcat fotografii în interval.</Feedback>
+              <Feedback>No uploads during this period.</Feedback>
             )}
             <Display row={series.data.reasonCodes} keys={Object.keys(series.data.reasonCodes)} />
           </>
         )}
       </Section>
       <Link className="button outline work-action" href={`${base}/activity`}>
-        Activitate →
+        Activity →
       </Link>
     </div>
   );
@@ -610,11 +764,12 @@ function Overview({ base }: { base: string }) {
 export function OrganizerScreen({ sections: current, admin }: { sections: string[]; admin: boolean }) {
   const id = current[0] === "festivals" ? current[1] : undefined;
   const key = current[2] ?? "overview";
-  if (current.length > 3 || (id && !sections.some(([slug]) => slug === key)))
-    return <Feedback>Secțiunea nu există.</Feedback>;
+  const active = Object.hasOwn(related, key) ? (related[key] ?? key) : key;
+  if (current.length > 3 || (id && !sections.some(([slug]) => slug === active)))
+    return <Feedback>Page not found.</Feedback>;
   if (!id || admin)
     return (
-      <WorkFrame title={admin ? "Administrare" : "Festivaluri"}>
+      <WorkFrame title={admin ? "Administration" : "Festivals"}>
         <Finder admin={admin} />
       </WorkFrame>
     );
@@ -626,12 +781,35 @@ export function OrganizerScreen({ sections: current, admin }: { sections: string
   }));
   return (
     <WorkFrame
-      title={sections.find(([slug]) => slug === key)?.[1] ?? "Festival"}
-      parent={{ label: "Festivaluri", href: "/organizer" }}
+      title={
+        key === "overview"
+          ? "Live overview"
+          : key === "settings"
+            ? "Festival setup"
+            : (sections.find(([slug]) => slug === active)?.[1] ?? "Festival")
+      }
+      parent={{ label: "Festivals", href: "/organizer" }}
       links={links}
-      current={`${staff}/${key}`}
+      current={`${staff}/${active}`}
     >
       <div className="stack">
+        {active === "settings" && (
+          <Tabs
+            root={staff}
+            selected={key}
+            tabs={{ settings: "Festival setup", zones: "Zones", team: "Team" }}
+          />
+        )}
+        {active === "photos" && (
+          <Tabs
+            root={staff}
+            selected={key}
+            tabs={{ moderation: "Flagged", gallery: "Approved", photos: "All" }}
+          />
+        )}
+        {active === "challenges" && (
+          <Tabs root={staff} selected={key} tabs={{ challenges: "Challenges", submissions: "Submissions" }} />
+        )}
         {key === "settings" ? (
           <Setup base={base} />
         ) : key === "zones" ? (
@@ -660,7 +838,7 @@ export function OrganizerScreen({ sections: current, admin }: { sections: string
                 <h2>{scalar(row.title)}</h2>
                 <Status value={scalar(row.status)} />
                 <Link href={`/brand/${scalar(row.brandId)}/challenges/${scalar(row.id ?? row.challengeId)}`}>
-                  Deschide provocarea
+                  Open challenge
                 </Link>
               </>
             )}
@@ -684,10 +862,10 @@ export function OrganizerScreen({ sections: current, admin }: { sections: string
                 {row.validationStatus === "MANUAL_REVIEW" && (
                   <ActionForm
                     path={`${staff}/submissions/${scalar(row.submissionId)}/review`}
-                    title="Trimite decizia"
+                    title="Submit decision"
                     fields={[
-                      select("decision", "Decizie", ["APPROVED", "REJECTED"]),
-                      field("reason", "Motiv", "textarea"),
+                      select("decision", "Decision", ["APPROVED", "REJECTED"]),
+                      field("reason", "Reason", "textarea"),
                     ]}
                   />
                 )}

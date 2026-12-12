@@ -28,10 +28,12 @@ export function GeometryField({
   name,
   initial,
   required,
+  preview = false,
 }: {
   name: string;
   initial: string;
   required?: boolean;
+  preview?: boolean;
 }) {
   const [value, setValue] = useState(initial);
   const [longitude, setLongitude] = useState("");
@@ -46,23 +48,19 @@ export function GeometryField({
   const polygon = shapes.length <= 1;
   return (
     <div className="stack">
-      <textarea
-        name={name}
-        required={required}
-        value={value}
-        onChange={(event) => {
-          setValue(event.target.value);
-        }}
-        aria-label="Geometrie GeoJSON"
-      />
+      {!preview && (
+        <textarea
+          name={name}
+          required={required}
+          value={value}
+          onChange={(event) => {
+            setValue(event.target.value);
+          }}
+          aria-label="GeoJSON geometry"
+        />
+      )}
       <div className="panel quiet">
-        <svg
-          viewBox="0 0 300 230"
-          width="300"
-          height="230"
-          role="img"
-          aria-label="Previzualizare geometrie, nord în partea de sus"
-        >
+        <svg viewBox="0 0 300 230" width="300" height="230" role="img" aria-label="Zone preview, north up">
           <rect x="0" y="0" width="300" height="230" fill="#f3f1f4" />
           <path d="M0 57H300M0 115H300M0 173H300M75 0V230M150 0V230M225 0V230" stroke="#dedce0" />
           {shapes.map((ring, index) => (
@@ -81,12 +79,14 @@ export function GeometryField({
             />
           ))}
         </svg>
-        {points.length === 0 && <p className="muted">Adaugă puncte sau introdu geometria GeoJSON.</p>}
+        {points.length === 0 && (
+          <p className="muted">{preview ? "Zone preview unavailable." : "Add points or enter GeoJSON."}</p>
+        )}
       </div>
-      {polygon && (
+      {polygon && !preview && (
         <div className="actions">
           <label className="field">
-            Longitudine
+            Longitude
             <input
               inputMode="decimal"
               value={longitude}
@@ -96,7 +96,7 @@ export function GeometryField({
             />
           </label>
           <label className="field">
-            Latitudine
+            Latitude
             <input
               inputMode="decimal"
               value={latitude}
@@ -140,7 +140,7 @@ export function GeometryField({
               setLatitude("");
             }}
           >
-            Adaugă punctul
+            Add point
           </button>
         </div>
       )}

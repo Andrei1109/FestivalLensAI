@@ -94,7 +94,7 @@
   --fan-text: "Inter", system-ui, sans-serif;
   --fan-heading: "Bricolage Grotesque", "Inter", system-ui, sans-serif;
   --fan-display: "Barlow Condensed", "Arial Narrow", sans-serif;
-  --fan-width: min(100vw, 430px);
+  --fan-width: min(100vw, 390px);
   min-height: 100dvh;
   background: var(--fan-ink);
   color: var(--fan-ink);
@@ -2630,4 +2630,139 @@
   color: #4a4a4a;
   font: 400 15px/18px var(--fan-text);
   text-wrap: balance;
+}
+
+/* Section 1 uses the mobile viewfinder even when opened on a larger screen. */
+.fan .fan-header {
+  flex-shrink: 0;
+}
+.fan .fan-display {
+  margin-top: 42px;
+}
+.fan .fan-polaroids {
+  height: 346px;
+}
+.fan .fan-home {
+  padding-bottom: 32px;
+}
+.fan .fan-scan-card {
+  width: calc(100% - 32px);
+  top: auto;
+  bottom: max(24px, env(safe-area-inset-bottom));
+}
+.fan-scan main {
+  min-height: max(100dvh, 660px);
+}
+.fan-scan-dim,
+.fan-scan-oval {
+  left: calc(50% - 140px);
+}
+.fan-scan-line {
+  left: calc(50% - 132px);
+}
+.fan-scan-corner:is(.tl, .bl) {
+  left: calc(50% - 158px);
+}
+.fan-scan-corner:is(.tr, .br) {
+  left: calc(50% + 108px);
+}
+.fan-challenge-card {
+  height: auto;
+  min-height: 216px;
+  padding-bottom: 76px;
+  overflow-wrap: anywhere;
+}
+.fan-challenge-card strong,
+.fan-challenge-reward {
+  width: auto;
+  margin-right: 24px;
+}
+.fan-challenge-join {
+  top: auto;
+  bottom: 24px;
+}
+.fan-challenge-brand,
+.fan-brand-name,
+.fan-reward strong,
+.fan-reward-note,
+.fan-reward-brand {
+  right: 24px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.fan-reward-brand {
+  right: 128px;
+}
+.fan .fan-title {
+  overflow-wrap: anywhere;
+}
+.fan .fan-title-row {
+  gap: 10px;
+}
+.fan .fan-tile > span {
+  max-width: calc(100% - 88px);
+}
+.fan .fan-actions .fan-button {
+  height: auto;
+  min-height: 52px;
+  text-align: center;
+  padding-block: 10px;
+}
+.fan .fan-strip {
+  grid-template-columns: repeat(auto-fit, minmax(80px, 1fr));
+}
+.fan .fan-shape,
+.fan .fan-edge-cut {
+  pointer-events: none;
+}
+@media (max-width: 365px) {
+  .fan .fan-tile > img:first-child {
+    width: 22px;
+    left: 8px;
+  }
+  .fan .fan-tile > span {
+    left: 36px;
+    font-size: 13px;
+    max-width: none;
+  }
+  .fan .fan-tile-arrow {
+    right: 6px;
+    width: 16px;
+  }
+  .fan .fan-find {
+    padding-left: 32px;
+  }
+  .fan .fan-display {
+    font-size: 45px;
+  }
+  .fan .fan-scan-card {
+    padding-inline: 12px;
+  }
+  .fan .fan-scan-shoot {
+    left: 12px;
+    padding-inline: 12px;
+  }
+  .fan .fan-scan-upload {
+    right: 12px;
+  }
+  .fan .fan-menu-row > span:not(.fan-sparkles, .fan-menu-icon) {
+    font-size: 17px;
+  }
+}
+@media (max-height: 780px) {
+  .fan-scan :is(.fan-scan-oval, .fan-scan-dim, .fan-scan-line, .fan-scan-corner) {
+    margin-top: -62px;
+  }
+  .fan-scan .fan-tape {
+    top: 92px;
+  }
+  .fan .fan-home .fan-display {
+    margin-top: 32px;
+  }
+  .fan .fan-polaroids {
+    height: 280px;
+    scale: 0.85;
+    transform-origin: top;
+  }
 }

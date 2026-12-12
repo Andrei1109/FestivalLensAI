@@ -95,3 +95,11 @@ Copy is changed where the design states something the product does not do:
     - The "Main stage · 22:41" badge is omitted, because favorites have no stage/time.
     - "Share to Instagram" / "Share to TikTok" become one "Share to Instagram & more" button. It uses the system share sheet (Web Share with files) and is hidden where the browser cannot share files. There is no direct Instagram or TikTok integration.
   - The hamburger opens `/account`, because the artist area has no festival menu.
+
+## Desktop consoles and role-specific layouts · 2026-12-12
+
+Section 1 uses mobile frames for fans, artists and reward staff. Brand administration and organizer management use desktop frames. Navigation, tables and forms wrap on narrower devices. The app preserves the mobile camera viewfinder on large displays.
+
+The organizer overview reads approved thumbnails and the manual review queue every 30 seconds. Metrics show actual totals from the overview API. Pending review may have multiple causes. The interface does not attribute every flag to AI. The gallery stays restricted to authorized participants and staff. Festival zone editing uses real coordinates. Challenge validation, photo uploads and selfie searches use the existing endpoints.
+
+The initial code entry, platform administration, role selection and account recovery have no dedicated Section 1 frame. They share the console typography, controls and header. Invitations use the existing acceptance endpoint and a token in the URL fragment. Brand links carry a display hint only. The server verifies access. No email delivery, two-factor authentication or removal request is simulated.

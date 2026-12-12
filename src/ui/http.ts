@@ -18,7 +18,7 @@ export async function request<T>(
   token?: string,
   guest?: string,
 ): Promise<T> {
-  if (!path.startsWith("/") || path.startsWith("//")) throw new Error("Rută API invalidă.");
+  if (!path.startsWith("/") || path.startsWith("//")) throw new Error("Invalid API path.");
   const headers = new Headers(init.headers);
   if (init.body) headers.set("content-type", "application/json");
   if (token) headers.set("authorization", `Bearer ${token}`);
@@ -28,10 +28,10 @@ export async function request<T>(
     const parsed = problem.safeParse(await result.json().catch(() => null));
     const message =
       result.status === 401
-        ? "Sesiunea nu este validă. Autentifică-te din nou."
+        ? "Your session expired. Log in again."
         : result.status === 404
-          ? "Resursa nu este disponibilă."
-          : (parsed.data?.detail ?? "Cererea nu a putut fi procesată.");
+          ? "Resource unavailable."
+          : (parsed.data?.detail ?? "Unable to process this request.");
     throw new ApiError(message, result.status, parsed.data?.code);
   }
   if (result.status === 204) return undefined as T;
@@ -72,7 +72,7 @@ export async function transfer(upload: SignedUpload, file: File) {
     body: file,
     credentials: "omit",
   });
-  if (!result.ok) throw new Error("Fișierul nu a putut fi transferat.");
+  if (!result.ok) throw new Error("File transfer failed.");
 }
 
 export function formText(data: FormData, key: string) {

@@ -85,15 +85,7 @@ function PhotoTile({ photo, index, href }: { photo?: Photo; index: number; href?
 }
 
 /** A6 · Festival gallery (220:16871). Until a public gallery API exists it lists the participant's own photos. */
-export function FanGallery({
-  base,
-  festivalId,
-  tape,
-}: {
-  base: string;
-  festivalId: string;
-  tape: string;
-}) {
+export function FanGallery({ base, festivalId, tape }: { base: string; festivalId: string; tape: string }) {
   const participant = useParticipant(festivalId);
   const photos = useQuery({
     queryKey: ["fan-gallery", festivalId, participant.principal],
@@ -189,15 +181,18 @@ export function FanPhoto({
       <div className="fan-privacy-card">
         <img className="fan-shape" src="/ui/card-fill-quiet.svg" alt="" />
         <strong>In this photo?</strong>
-        <span>Remove it in one tap.</span>
+        <span>Contact the organizer.</span>
         <button
           type="button"
           className="fan-badge-button"
           onClick={() => {
-            setNotice("Removal requests are not available yet. Ask the festival organizer.");
+            void navigator.clipboard
+              .writeText(photoId)
+              .then(() => setNotice("Photo ID copied. Send it to the organizer to request removal."))
+              .catch(() => setNotice(`Photo ID: ${photoId}`));
           }}
         >
-          Remove me
+          Copy ID
         </button>
       </div>
       {notice && (
@@ -228,15 +223,9 @@ export function FanPhoto({
         >
           Save photo
         </button>
-        <button
-          type="button"
-          className="fan-button secondary"
-          onClick={() => {
-            setNotice("Reporting is not available yet. Ask the festival organizer.");
-          }}
-        >
-          Report photo
-        </button>
+        <Link className="fan-button secondary" href={`${base}/gallery`}>
+          Back to gallery
+        </Link>
       </div>
     </TitledScreen>
   );

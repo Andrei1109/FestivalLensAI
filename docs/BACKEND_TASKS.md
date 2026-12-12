@@ -345,3 +345,8 @@ Verification for this update: 74 unit tests, 50 integration tests and 105 pgTAP 
 ## Cameră nativă pentru căutare — 2026-12-12
 
 - **DONE** · ADR-020 înlocuiește scannerul browser din ADR-017. Camera capturează explicit un JPEG și pornește automat fluxul single-selfie existent. Fără model client sau cinci poziții. Feedback, retry și cleanup implementate. Build, typecheck/lint/format, 75 unitare și 13 E2E trecute. Cameră live cu selfie autorizat ca video de test: 241 ms, cinci rezultate afișate și încărcate, zero cereri de model. Flux guest complet verificat. Matching-ul real și verificarea live sunt consemnate în WORKLOG. Nu declarăm calibrarea generală a preciziei sau hardware-ul fizic validate.
+
+## 2026-12-12 · Section 1 și festivalul de test
+
+- **REVIEW** · Integrarea consolelor cu API-urile existente, păstrarea camerei ADR-020 și a uploadului, înlocuirea interfeței vechi. Verificarea vizuală și funcțională urmează după primul push, conform cererii ownerului.
+- **REVIEW** · Beach Please este singurul festival public din staging. Celelalte patru sunt arhivate, nu șterse fizic.

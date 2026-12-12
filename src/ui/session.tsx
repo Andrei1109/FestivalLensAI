@@ -85,7 +85,7 @@ function SessionProvider({ children }: { children: ReactNode }) {
     async <T,>(path: string, init?: RequestInit) => {
       let value = current.current;
       if (value?.expiresAt && Date.parse(value.expiresAt) - Date.now() < 30_000) value = await renew();
-      if (!value) throw new ApiError("Autentifică-te pentru a continua.", 401);
+      if (!value) throw new ApiError("Log in to continue.", 401);
       try {
         return await request<T>(path, init, value.accessToken);
       } catch (error) {

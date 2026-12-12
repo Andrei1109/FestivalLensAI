@@ -4,7 +4,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import type { ReactNode, SubmitEvent } from "react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useAccount } from "../base";
+import { Frame, useAccount } from "../base";
 import { ApiError, cursor, formText, mutation, request } from "../http";
 import type { PageData } from "../http";
 import { useSession } from "../session";
@@ -232,7 +232,7 @@ function destination(accepted: Accepted) {
   return "/account";
 }
 
-export function FanInvite() {
+export function FanInvite({ brand = false }: { brand?: boolean }) {
   const router = useRouter();
   const queries = useQueryClient();
   const { ready, identity, call } = useSession();
@@ -246,7 +246,7 @@ export function FanInvite() {
     const fromLink = new URLSearchParams(location.hash.slice(1)).get("token");
     if (fromLink) {
       sessionStorage.setItem(INVITE_KEY, fromLink);
-      history.replaceState(null, "", location.pathname);
+      history.replaceState(null, "", location.pathname + location.search);
     }
     setToken(fromLink ?? sessionStorage.getItem(INVITE_KEY) ?? "");
   }, []);
@@ -292,6 +292,45 @@ export function FanInvite() {
           Back home
         </Link>
       </FanError>
+    );
+  if (brand)
+    return (
+      <Frame variant="auth" tape="Brand studio" badge="FestivalLens · Brand">
+        <div className="auth-layout">
+          <aside className="auth-art brand-art" aria-hidden="true">
+            <p className="eyebrow">Brand studio</p>
+            <strong>Your brand, your fans.</strong>
+            <p>Create challenges and offer rewards at the festival.</p>
+            <img src="/ui/console/brand.webp" alt="" />
+          </aside>
+          <section className="auth-content">
+            <p className="eyebrow">Brand invitation</p>
+            <h1>You are invited</h1>
+            <p className="muted">Use the email your festival organizer invited.</p>
+            {problem && (
+              <p className="feedback error" role="alert">
+                {problem}
+              </p>
+            )}
+            <div className="stack section">
+              {identity ? (
+                <button className="button" disabled={!token || busy || !ready} onClick={() => void accept()}>
+                  {busy ? "Accepting…" : "Accept invite"}
+                </button>
+              ) : (
+                <>
+                  <Link className="button" href="/auth/register?next=%2Finvite%3Frole%3Dbrand">
+                    Create account
+                  </Link>
+                  <Link className="button outline" href="/auth/login?next=%2Finvite%3Frole%3Dbrand">
+                    Log in
+                  </Link>
+                </>
+              )}
+            </div>
+          </section>
+        </div>
+      </Frame>
     );
   if (step !== "invite")
     return (

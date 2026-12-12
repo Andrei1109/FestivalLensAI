@@ -86,26 +86,28 @@ export function FanHome({ base, festivalId }: { base: string; festivalId: string
             <img className="fan-tile-arrow" src="/ui/arrow-white-20.svg" alt="" width={20} height={20} />
           </Link>
         </div>
-        <div className="fan-row-head">
-          <h2>Live from the crowd</h2>
-          <Link href={`${base}/gallery`}>See all →</Link>
-        </div>
-        <Link className="fan-strip" href={`${base}/gallery`} aria-label="Open the festival gallery">
-          {[0, 1, 2].map((index) => {
-            const photo = tiles[index];
-            return photo?.thumbnailUrl ? (
-              <img
-                key={photo.photoId}
-                src={photo.thumbnailUrl}
-                alt=""
-                referrerPolicy="no-referrer"
-                loading="lazy"
-              />
-            ) : (
-              <span key={index} className="fan-strip-empty" />
-            );
-          })}
-        </Link>
+        {tiles.length > 0 && (
+          <>
+            {" "}
+            <div className="fan-row-head">
+              <h2>Your photos</h2>
+              <Link href={`${base}/gallery`}>See all →</Link>
+            </div>
+            <Link className="fan-strip" href={`${base}/gallery`} aria-label="Open the festival gallery">
+              {tiles.map((photo) => {
+                return photo.thumbnailUrl ? (
+                  <img
+                    key={photo.photoId}
+                    src={photo.thumbnailUrl}
+                    alt=""
+                    referrerPolicy="no-referrer"
+                    loading="lazy"
+                  />
+                ) : null;
+              })}
+            </Link>
+          </>
+        )}
       </section>
     </FanScreen>
   );
@@ -118,7 +120,7 @@ const menuRows = [
   ["Brand challenges", "/challenges", "star-ink", "ink", 6],
   ["My rewards", "/rewards", "gift-white", "white-b", 7],
   ["Privacy and my data", "/find-photos/privacy", "lock-white", "white-a", 6],
-  ["Artist access", "/auth/login?next=/artist", "mic-white", "white-a", 7],
+  ["Artist access", "/artist", "mic-white", "white-a", 7],
 ] as const;
 
 /** A8 · Menu (220:16742). */
@@ -137,7 +139,7 @@ export function FanMenu({ base }: { base: string }) {
             <Link
               key={label}
               className={`fan-menu-row ${fill}`}
-              href={path.startsWith("/auth") ? path : `${base}${path}`}
+              href={path === "/artist" ? path : `${base}${path}`}
             >
               <img className="fan-shape" src={`/ui/row-fill-${fill}.svg`} alt="" />
               {fill.startsWith("white") && (

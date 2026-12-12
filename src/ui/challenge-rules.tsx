@@ -3,27 +3,27 @@
 import { useState } from "react";
 
 const ruleKinds = [
-  ["required_product", "Produs vizibil"],
-  ["product_held", "Produs ținut în mână"],
-  ["required_logo", "Logo vizibil"],
-  ["brand_booth", "Standul brandului"],
-  ["minimum_people", "Număr minim de persoane"],
-  ["visual_context", "Context vizual"],
-  ["required_zone", "Zonă obligatorie"],
-  ["capture_time_window", "Intervalul de participare"],
+  ["required_product", "Visible product"],
+  ["product_held", "Product held in hand"],
+  ["required_logo", "Visible logo"],
+  ["brand_booth", "Brand booth"],
+  ["minimum_people", "Minimum people"],
+  ["visual_context", "Visual context"],
+  ["required_zone", "Required zone"],
+  ["capture_time_window", "Participation window"],
 ] as const;
 
 type Kind = (typeof ruleKinds)[number][0];
 type Rule = Record<string, unknown>;
 const property: Partial<Record<Kind, [string, string]>> = {
-  required_product: ["productName", "Denumirea produsului"],
-  product_held: ["productName", "Denumirea produsului"],
-  required_logo: ["brandName", "Denumirea brandului"],
-  brand_booth: ["description", "Descrierea standului"],
-  visual_context: ["description", "Descrierea contextului"],
-  required_zone: ["zoneIds", "ID-urile zonelor"],
-  minimum_people: ["count", "Număr minim"],
-  capture_time_window: ["toleranceMinutes", "Toleranță în minute"],
+  required_product: ["productName", "Product name"],
+  product_held: ["productName", "Product name"],
+  required_logo: ["brandName", "Brand name"],
+  brand_booth: ["description", "Booth description"],
+  visual_context: ["description", "Context description"],
+  required_zone: ["zoneIds", "Zone IDs"],
+  minimum_people: ["count", "Minimum"],
+  capture_time_window: ["toleranceMinutes", "Tolerance in minutes"],
 };
 
 function parseRules(text: string): Rule[] | null {
@@ -71,7 +71,7 @@ export function ChallengeRules({
     <div className="stack">
       <div className="actions">
         <label className="field">
-          Tipul regulii
+          Rule type
           <select
             value={kind}
             onChange={(event) => {
@@ -110,7 +110,7 @@ export function ChallengeRules({
             );
           }}
         >
-          Adaugă regula
+          Add rule
         </button>
       </div>
       {rules?.map((rule, index) => {
@@ -142,7 +142,7 @@ export function ChallengeRules({
             )}
             {type && ["required_logo", "required_product", "brand_booth"].includes(type) && (
               <label className="field">
-                ID-uri materiale de referință
+                Reference asset IDs
                 <input
                   value={display(rule.referenceAssetIds)}
                   onChange={(event) => {
@@ -160,7 +160,7 @@ export function ChallengeRules({
                     update(index, "required", event.target.checked);
                   }}
                 />
-                Regulă obligatorie
+                Required rule
               </label>
             )}
             <button
@@ -176,7 +176,7 @@ export function ChallengeRules({
                 );
               }}
             >
-              Elimină regula
+              Remove rule
             </button>
           </section>
         );
@@ -184,7 +184,7 @@ export function ChallengeRules({
       <details>
         <summary>JSON pentru reguli avansate</summary>
         <label className="field">
-          Reguli validate · JSON
+          Validated rules · JSON
           <textarea
             name={name}
             value={raw}
@@ -195,7 +195,7 @@ export function ChallengeRules({
           />
         </label>
       </details>
-      {!rules && <p role="alert">Verifică formatul listei de reguli.</p>}
+      {!rules && <p role="alert">Check the rule list format.</p>}
     </div>
   );
 }

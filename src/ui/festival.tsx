@@ -135,13 +135,13 @@ export function PhotoGrid({
               <img
                 className="media"
                 src={item.thumbnailUrl}
-                alt="Previzualizare fotografie"
+                alt="Photo preview"
                 referrerPolicy="no-referrer"
                 loading="lazy"
               />
             ) : (
               <div className="image-placeholder" aria-hidden="true">
-                Foto
+                Photo
               </div>
             )}
             <div className="actions">
@@ -161,7 +161,7 @@ export function PhotoGrid({
                   void download(item.photoId).catch(setError);
                 }}
               >
-                Descarcă
+                Download
               </button>
             )}
             {action?.(item)}

@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Feedback, Status, useAccount } from "./base";
-import { formText, mutation, request, transfer } from "./http";
+import { formText, mutation, transfer } from "./http";
 import type { PageData, SignedUpload } from "./http";
 import { useSession } from "./session";
 import {
@@ -22,25 +22,25 @@ import type { Row } from "./workspace";
 
 const input = (name: string, label: string) => field(name, label, "text", true);
 const tabs = [
-  ["overview", "Privire de ansamblu"],
-  ["challenges", "Provocări"],
-  ["photos", "Fotografii"],
-  ["redeem", "Revendi­care"],
-  ["reports", "Rapoarte"],
-  ["assets", "Materiale"],
-  ["settings", "Setări"],
+  ["overview", "Dashboard"],
+  ["challenges", "Challenges"],
+  ["photos", "Photos"],
+  ["redeem", "Redeem"],
+  ["reports", "Reports"],
+  ["assets", "Assets"],
+  ["settings", "Settings"],
 ];
 const challengeFields = [
-  input("title", "Titlu"),
-  input("slug", "Cod public"),
-  field("description", "Descriere", "textarea", true),
-  field("instructions", "Instrucțiuni", "textarea"),
-  field("startsAt", "Început (ora browserului)", "datetime-local", true),
-  field("endsAt", "Final (ora browserului)", "datetime-local", true),
-  field("maxWinners", "Număr maxim de câștigători", "number"),
-  field("maxAttemptsPerUser", "Încercări per participant", "number"),
-  field("maxRewardsPerUser", "Recompense per participant", "number"),
-  field("requiresAgeConfirmation", "Confirmarea vârstei", "checkbox"),
+  input("title", "Title"),
+  input("slug", "Public code"),
+  field("description", "Description", "textarea", true),
+  field("instructions", "Instructions", "textarea"),
+  field("startsAt", "Starts (browser time)", "datetime-local", true),
+  field("endsAt", "Ends (browser time)", "datetime-local", true),
+  field("maxWinners", "Maximum winners", "number"),
+  field("maxAttemptsPerUser", "Attempts per participant", "number"),
+  field("maxRewardsPerUser", "Rewards per participant", "number"),
+  field("requiresAgeConfirmation", "Age confirmation", "checkbox"),
 ];
 const states = ["DRAFT", "SCHEDULED", "ACTIVE", "PAUSED", "ENDED", "ARCHIVED"];
 const panel = ({ title, children }: { title: string; children: React.ReactNode }) => (
@@ -57,18 +57,18 @@ function Profile({ id, manage }: { id: string; manage: boolean }) {
     <div className="stack">
       <Feedback error={details.error} />
       {details.data && (
-        <Panel title="Profil brand">
+        <Panel title="Brand profile">
           <Display row={details.data} keys={["name", "slug", "description", "websiteUrl", "status"]} />
           {manage && (
             <ActionForm
               path={base}
               method="PATCH"
-              title="Salvează profilul"
+              title="Save profile"
               fields={[
-                field("name", "Denumire"),
-                field("description", "Descriere", "textarea"),
-                field("websiteUrl", "Site HTTPS"),
-                field("logoAssetId", "ID asset logo"),
+                field("name", "Name"),
+                field("description", "Description", "textarea"),
+                field("websiteUrl", "Website (HTTPS)"),
+                field("logoAssetId", "Logo asset ID"),
               ]}
             />
           )}
@@ -76,18 +76,18 @@ function Profile({ id, manage }: { id: string; manage: boolean }) {
       )}
       {manage && (
         <>
-          <Panel title="Invită un membru">
+          <Panel title="Invite a member">
             <ActionForm
               path={`${base}/invitations`}
-              title="Creează invitația"
+              title="Create invitation"
               fields={[
-                field("email", "E-mail", "email", true),
-                select("brandRole", "Rol", ["OWNER", "MANAGER", "STAFF"]),
+                field("email", "Email", "email", true),
+                select("brandRole", "Role", ["OWNER", "MANAGER", "STAFF"]),
               ]}
-              output={(row) => <InviteLink row={row} />}
+              output={(row) => <InviteLink row={row} brand />}
             />
           </Panel>
-          <Panel title="Echipa brandului">
+          <Panel title="Brand team">
             <DataList
               path={`${base}/members`}
               render={(row) => (
@@ -96,8 +96,8 @@ function Profile({ id, manage }: { id: string; manage: boolean }) {
                   <ActionForm
                     path={`${base}/members/${scalar(row.memberId ?? row.id)}`}
                     method="DELETE"
-                    title="Elimină membrul"
-                    confirmText="Retragi accesul acestui membru?"
+                    title="Remove member"
+                    confirmText="Remove this member’s access?"
                   />
                 </>
               )}
@@ -118,7 +118,7 @@ function Assets({ id, manage }: { id: string; manage: boolean }) {
   return (
     <div className="stack">
       {manage && (
-        <Panel title="Încarcă un material">
+        <Panel title="Upload an asset">
           <form
             className="form"
             onSubmit={(event) => {
@@ -143,7 +143,7 @@ function Assets({ id, manage }: { id: string; manage: boolean }) {
                   await transfer(result.upload, file);
                   await call(`${path}/${result.assetId}/complete`, mutation("POST"));
                   await cache.invalidateQueries({ queryKey: ["work"] });
-                  setNotice("Material verificat.");
+                  setNotice("Asset verified.");
                   form.reset();
                 })
                 .catch(setError)
@@ -153,7 +153,7 @@ function Assets({ id, manage }: { id: string; manage: boolean }) {
             }}
           >
             <label className="field">
-              Tip
+              Type
               <select name="kind">
                 <option>LOGO</option>
                 <option>PRODUCT_REFERENCE</option>
@@ -162,15 +162,15 @@ function Assets({ id, manage }: { id: string; manage: boolean }) {
               </select>
             </label>
             <label className="field">
-              Etichetă
+              Label
               <input name="label" />
             </label>
             <label className="field">
-              Fotografie
+              Photo
               <input type="file" name="file" accept="image/jpeg,image/png,image/webp" required />
             </label>
             <button className="button" disabled={busy}>
-              {busy ? "Se verifică…" : "Încarcă materialul"}
+              {busy ? "Checking…" : "Upload asset"}
             </button>
             <Feedback error={error}>{notice}</Feedback>
           </form>
@@ -185,8 +185,8 @@ function Assets({ id, manage }: { id: string; manage: boolean }) {
               <ActionForm
                 path={`${path}/${scalar(row.assetId ?? row.id)}`}
                 method="DELETE"
-                title="Șterge materialul"
-                confirmText="Ștergi materialul?"
+                title="Delete asset"
+                confirmText="Delete this asset?"
               />
             )}
           </>
@@ -206,7 +206,7 @@ function ChallengeEdit({ id, manage }: { id: string; manage: boolean }) {
   const version = item.data?.currentVersion as Row | undefined;
   return (
     <div className="stack">
-      <Feedback error={item.error}>{item.isPending ? "Se încarcă provocarea…" : null}</Feedback>
+      <Feedback error={item.error}>{item.isPending ? "Loading challenge…" : null}</Feedback>
       {item.data && (
         <>
           <Panel title={scalar(item.data.title)}>
@@ -232,50 +232,50 @@ function ChallengeEdit({ id, manage }: { id: string; manage: boolean }) {
           </Panel>
           {manage && (
             <div className="split">
-              <Panel title="Editează detaliile">
+              <Panel title="Edit details">
                 <ActionForm
                   path={base}
                   method="PATCH"
-                  title="Salvează detaliile"
+                  title="Save details"
                   fields={challengeFields.map((item) => ({ ...item, required: false }))}
                 />
               </Panel>
-              <Panel title="Publicare și reguli">
+              <Panel title="Publishing and rules">
                 <ActionForm
                   path={`${base}/status`}
-                  title="Schimbă starea"
-                  fields={[select("status", "Stare", states)]}
+                  title="Change status"
+                  fields={[select("status", "Status", states)]}
                 />
                 <ActionForm
                   path={`${base}/rules`}
                   method="PUT"
-                  title="Salvează regulile"
+                  title="Save rules"
                   fields={[
                     {
-                      ...field("rules", "Reguli de validare", "rules", true),
+                      ...field("rules", "Validation rules", "rules", true),
                       initial: version ? JSON.stringify(version.rules, null, 2) : "",
                     },
                   ]}
                 />
               </Panel>
-              <Panel title="Recompensă">
+              <Panel title="Reward">
                 <ActionForm
                   path={`${base}/reward`}
                   method="PUT"
-                  title="Salvează recompensa"
+                  title="Save reward"
                   fields={[
-                    input("title", "Titlu"),
-                    field("description", "Descriere", "textarea"),
-                    field("terms", "Condiții", "textarea"),
-                    field("totalQuantity", "Stoc total", "number", true),
-                    field("redemptionLocation", "Loc de revendicare"),
-                    field("redemptionExpiresAt", "Expirare", "datetime-local"),
-                    field("allocationTtlHours", "Valabilitate în ore", "number"),
-                    field("returnExpiredToStock", "Returnează în stoc după expirare", "checkbox"),
+                    input("title", "Title"),
+                    field("description", "Description", "textarea"),
+                    field("terms", "Terms", "textarea"),
+                    field("totalQuantity", "Total stock", "number", true),
+                    field("redemptionLocation", "Redemption location"),
+                    field("redemptionExpiresAt", "Expires", "datetime-local"),
+                    field("allocationTtlHours", "Valid for (hours)", "number"),
+                    field("returnExpiredToStock", "Return to stock after expiration", "checkbox"),
                   ]}
                 />
               </Panel>
-              <Panel title="Alocări">
+              <Panel title="Allocations">
                 <DataList
                   path={`${base}/allocations`}
                   render={(row) => (
@@ -285,10 +285,10 @@ function ChallengeEdit({ id, manage }: { id: string; manage: boolean }) {
               </Panel>
             </div>
           )}
-          <Panel title="Statistici zilnice">
+          <Panel title="Daily statistics">
             <div className="actions">
               <label className="field">
-                De la
+                From
                 <input
                   type="date"
                   value={window.from}
@@ -298,7 +298,7 @@ function ChallengeEdit({ id, manage }: { id: string; manage: boolean }) {
                 />
               </label>
               <label className="field">
-                Până la
+                To
                 <input
                   type="date"
                   value={window.to}
@@ -327,22 +327,19 @@ function Challenges({ id, challenge, manage }: { id: string; challenge?: string;
   ) : (
     <div className="stack">
       {manage && (
-        <Panel title="Provocare nouă">
-          <p>
-            Participanții trebuie să fie în perimetrul stabilit de organizator. Adaugă o regulă vizuală
-            obligatorie.
-          </p>
-          <TemplatePicker onSelect={setTemplate} />
+        <Panel title="New challenge">
+          <p>Participants must be inside the festival zone. Add at least one required visual rule.</p>
+          <TemplatePicker onSelect={setTemplate} selected={scalar(template?.id)} />
           <ActionForm
             key={scalar(template?.id)}
             path={path}
-            title="Creează o ciornă"
+            title="Create draft"
             fields={[
-              input("festivalId", "ID festival"),
+              input("festivalId", "Festival ID"),
               ...challengeFields,
-              field("templateId", "Codul șablonului"),
+
               {
-                ...field("rules", "Reguli de validare", "rules", true),
+                ...field("rules", "Validation rules", "rules", true),
                 initial: template
                   ? JSON.stringify(template.rules ?? template.defaultRules ?? [], null, 2)
                   : "",
@@ -362,7 +359,7 @@ function Challenges({ id, challenge, manage }: { id: string; challenge?: string;
               className="button outline small"
               href={`/brand/${id}/challenges/${scalar(row.id ?? row.challengeId)}`}
             >
-              Deschide →
+              Open →
             </Link>
           </>
         )}
@@ -370,42 +367,40 @@ function Challenges({ id, challenge, manage }: { id: string; challenge?: string;
     </div>
   );
 }
-function TemplatePicker({ onSelect }: { onSelect: (row: Row | null) => void }) {
-  const [items, setItems] = useState<Row[]>([]);
-  const [error, setError] = useState<unknown>(null);
+const templateArt: Record<string, string> = {
+  product_photo: "2846",
+  visit_brand_booth: "2856",
+  selfie_with_logo: "2863",
+  group_stage_photo: "2870",
+};
+function TemplatePicker({ onSelect, selected }: { onSelect: (row: Row | null) => void; selected: string }) {
+  const templates = useWork<PageData<Row>>("/challenge-templates");
   return (
     <>
-      <button
-        type="button"
-        className="button outline small"
-        onClick={() => {
-          void request<PageData<Row>>("/challenge-templates")
-            .then((value) => {
-              setItems(value.items);
-            })
-            .catch(setError);
-        }}
-      >
-        Încarcă șabloanele
-      </button>
-      <Feedback error={error} />
-      {items.length > 0 && (
-        <label className="field">
-          Șablon
-          <select
-            onChange={(event) => {
-              onSelect(items.find((row) => scalar(row.id ?? row.templateId) === event.target.value) ?? null);
-            }}
-          >
-            <option value="">Provocare nouă</option>
-            {items.map((row) => (
-              <option key={scalar(row.id ?? row.templateId)} value={scalar(row.id ?? row.templateId)}>
-                {scalar(row.displayName ?? row.name ?? row.title ?? row.id)}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
+      <Feedback error={templates.error}>{templates.isPending ? "Loading templates…" : null}</Feedback>
+      <div className="template-list" role="group" aria-label="Choose a template">
+        {templates.data?.items.map((row) => {
+          const id = scalar(row.id);
+          const art = Object.hasOwn(templateArt, id) ? templateArt[id] : undefined;
+          return (
+            <button type="button" key={id} onClick={() => onSelect(row)} aria-pressed={selected === id}>
+              {art && (
+                <span>
+                  <img src={`/ui/console/template${art}.webp`} alt="" />
+                  <img src={`/ui/console/template${art}-edgecut.svg`} alt="" />
+                </span>
+              )}
+              <strong>{scalar(row.displayName)}</strong>
+              <small>{scalar(row.description)}</small>
+            </button>
+          );
+        })}
+        <button type="button" onClick={() => onSelect(null)} aria-pressed={!selected}>
+          <span aria-hidden="true">+</span>
+          <strong>Blank challenge</strong>
+          <small>Start from zero</small>
+        </button>
+      </div>
     </>
   );
 }
@@ -417,14 +412,14 @@ function Reports({ id }: { id: string }) {
   );
   return (
     <div className="stack">
-      <Panel title="Generează un export">
+      <Panel title="Export data">
         <ActionForm
           path={path}
-          title="Solicită exportul"
+          title="Request export"
           fields={[
             select("kind", "Format", ["REPORT_CSV", "PHOTO_ZIP"]),
-            input("festivalId", "ID festival"),
-            field("challengeId", "ID provocare (opțional)"),
+            input("festivalId", "Festival ID"),
+            field("challengeId", "Challenge ID (optional)"),
           ]}
         />
       </Panel>
@@ -439,21 +434,21 @@ function Reports({ id }: { id: string }) {
                 setSelected(scalar(row.exportId ?? row.id));
               }}
             >
-              Vezi exportul
+              View export
             </button>
           </>
         )}
       />
       {selected && (
-        <Panel title="Stare export">
+        <Panel title="Export status">
           <Feedback error={detail.error} />
           {detail.data && <Display row={detail.data} keys={["kind", "status", "expiresAt"]} />}
           <button className="button outline" onClick={() => void detail.refetch()}>
-            Actualizează starea
+            Refresh status
           </button>
           {typeof detail.data?.downloadUrl === "string" && (
             <a className="button" href={scalar(detail.data.downloadUrl)} referrerPolicy="no-referrer">
-              Descarcă exportul
+              Download export
             </a>
           )}
         </Panel>
@@ -468,14 +463,14 @@ function Photos({ id }: { id: string }) {
     <div className="stack">
       <Feedback error={list.error} />
       <label className="field">
-        Provocare
+        Challenge
         <select
           value={challenge}
           onChange={(event) => {
             setChallenge(event.target.value);
           }}
         >
-          <option value="">Selectează o provocare</option>
+          <option value="">Select a challenge</option>
           {list.data?.items.map((row) => (
             <option key={scalar(row.id ?? row.challengeId)} value={scalar(row.id ?? row.challengeId)}>
               {scalar(row.title)}
@@ -495,7 +490,7 @@ function Photos({ id }: { id: string }) {
                 <img
                   className="media"
                   src={scalar(row.thumbnailUrl ?? row.previewUrl)}
-                  alt="Fotografie disponibilă brandului"
+                  alt="Photo shared with this brand"
                   referrerPolicy="no-referrer"
                 />
               )}
@@ -508,11 +503,11 @@ function Photos({ id }: { id: string }) {
   );
 }
 const summaryMetrics = [
-  ["challenges", "Provocări"],
-  ["submissions", "Participări"],
-  ["approved", "Participări aprobate"],
-  ["rewardsAllocated", "Recompense alocate"],
-  ["rewardsRedeemed", "Recompense revendicate"],
+  ["challenges", "Challenges"],
+  ["submissions", "Submissions"],
+
+  ["rewardsAllocated", "Allocated rewards"],
+  ["rewardsRedeemed", "Claimed rewards"],
 ] as const;
 
 function Analytics({ id }: { id: string }) {
@@ -522,7 +517,7 @@ function Analytics({ id }: { id: string }) {
   }>(`/brands/${id}/analytics`);
   return (
     <>
-      <Feedback error={error}>{isPending ? "Se încarcă statisticile…" : null}</Feedback>
+      <Feedback error={error}>{isPending ? "Loading statistics…" : null}</Feedback>
       {data && (
         <div className="stack">
           <div className="metric-grid">
@@ -533,25 +528,46 @@ function Analytics({ id }: { id: string }) {
               </article>
             ))}
           </div>
-          <Panel title="Compară provocările">
-            {data.challenges.map((row) => (
-              <div className="row" key={scalar(row.challengeId)}>
-                <Display
-                  row={row}
-                  keys={[
-                    "title",
-                    "status",
-                    "participants",
-                    "submissions",
-                    "approved",
-                    "approvalRate",
-                    "sponsorPhotos",
-                  ]}
-                />
-                <Link href={`/brand/${id}/challenges/${scalar(row.challengeId)}`}>Detalii →</Link>
-              </div>
-            ))}
-          </Panel>
+          <h2>My challenges</h2>
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  {[
+                    "Challenge",
+                    "Status",
+                    "Participants",
+                    "Photos",
+                    "Approved",
+                    "Approval rate",
+                    "Sponsor photos",
+                  ].map((key) => (
+                    <th key={key}>{key}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {data.challenges.map((row) => (
+                  <tr key={scalar(row.challengeId)}>
+                    <td>
+                      <Link href={`/brand/${id}/challenges/${scalar(row.challengeId)}`}>
+                        {scalar(row.title)}
+                      </Link>
+                    </td>
+                    <td>
+                      <Status value={scalar(row.status)} />
+                    </td>
+                    {["participants", "submissions", "approved", "approvalRate", "sponsorPhotos"].map(
+                      (key) => (
+                        <td key={key}>{scalar(row[key]) || "—"}</td>
+                      ),
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {!data.challenges.length && <Feedback>No challenges yet.</Feedback>}
+          </div>
         </div>
       )}
     </>
@@ -572,12 +588,12 @@ function BrandArea({ id, tab, challenge }: { id: string; tab: string; challenge?
           brand.data?.festivals.some((festival) => festival.festivalId === row.festivalId),
       ),
     );
-  if (account.isPending || brand.isPending) return <Feedback>Se verifică accesul…</Feedback>;
+  if (account.isPending || brand.isPending) return <Feedback>Checking access…</Feedback>;
   if (brand.error || account.error) return <Feedback error={brand.error ?? account.error} />;
   if (tab === "settings") return <Profile id={id} manage={manage || organizer} />;
   if (tab === "challenges") return <Challenges id={id} challenge={challenge} manage={manage} />;
   if (tab === "photos" || tab === "reports") {
-    if (!manage) return <Feedback>E nevoie de accesul unui manager al brandului.</Feedback>;
+    if (!manage) return <Feedback>Brand manager access required.</Feedback>;
     return tab === "photos" ? <Photos id={id} /> : <Reports id={id} />;
   }
   if (tab === "assets") return <Assets id={id} manage={manage} />;
@@ -587,7 +603,7 @@ export function BrandScreen({ sections }: { sections: string[] }) {
   const [id, tab = "overview", challenge] = sections;
   if (!id)
     return (
-      <WorkFrame title="Branduri">
+      <WorkFrame title="Brands">
         <DataList
           path="/brands/me"
           render={(row) => (
@@ -595,7 +611,7 @@ export function BrandScreen({ sections }: { sections: string[] }) {
               <h2>{scalar(row.name ?? row.brandName)}</h2>
               <Display row={row} keys={["myRole", "status"]} />
               <Link className="button" href={`/brand/${scalar(row.brandId ?? row.id)}`}>
-                Deschide brandul →
+                Open brand →
               </Link>
             </>
           )}
@@ -604,13 +620,13 @@ export function BrandScreen({ sections }: { sections: string[] }) {
     );
   if (tab === "redeem") return <FanStaff brandId={id} />;
   const links = tabs.map(([key, label]) => ({
-    label: label ?? key ?? "Spațiu de lucru",
+    label: label ?? key ?? "Workspace",
     href: `/brand/${id}/${key}`,
   }));
   return (
     <WorkFrame
       title={tabs.find(([key]) => key === tab)?.[1] ?? "Brand"}
-      parent={{ label: "Branduri", href: "/brand" }}
+      parent={{ label: "Brands", href: "/brand" }}
       links={links}
       current={`/brand/${id}/${tab}`}
     >

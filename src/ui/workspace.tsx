@@ -17,8 +17,8 @@ export const scalar = (value: unknown) =>
     ? String(value)
     : typeof value === "boolean"
       ? value
-        ? "Da"
-        : "Nu"
+        ? "Yes"
+        : "No"
       : "";
 export interface Field {
   name: string;
@@ -48,18 +48,18 @@ export function select(name: string, label: string, options: readonly string[]):
   return { name, label, type: "select", options, required: true };
 }
 const detailLabels: Readonly<Record<string, string>> = {
-  accounts: "Conturi",
-  approved: "Aprobate",
-  artistMatchedPhotos: "Fotografii asociate artiștilor",
-  artists: "Artiști",
-  generatedAt: "Actualizat la",
-  guests: "Vizitatori",
-  participants: "Participanți",
-  performances: "Spectacole",
-  stages: "Scene",
-  submissions: "Participări",
-  sponsorPhotos: "Fotografii pentru brand",
-  title: "Titlu",
+  accounts: "Accounts",
+  approved: "Approved",
+  artistMatchedPhotos: "Artist photos",
+  artists: "Artists",
+  generatedAt: "Updated",
+  guests: "Guests",
+  participants: "Participants",
+  performances: "Shows",
+  stages: "Stages",
+  submissions: "Submissions",
+  sponsorPhotos: "Sponsor photos",
+  title: "Title",
 };
 
 export function Display({ row, keys }: { row: Row; keys: readonly string[] }) {
@@ -98,6 +98,19 @@ export function WorkFrame({
   current?: string;
   children: ReactNode;
 }) {
+  const brand = parent?.href === "/brand";
+  const scope =
+    parent &&
+    current
+      ?.split("/")
+      .slice(0, brand ? 3 : 4)
+      .join("/");
+  const context = useWork<Row>(
+    scope?.replace(/^\/organizer/, "").replace(/^\/brand\//, "/brands/") ?? "",
+    Boolean(scope),
+  );
+  const name = scalar(context.data?.name) || parent?.label;
+  const role = brand ? "Brand" : "Organizer";
   const rail = useRef<HTMLDivElement>(null);
   const { identity } = useSession();
   useEffect(() => {
@@ -111,16 +124,11 @@ export function WorkFrame({
     }
   }, [current, identity]);
   return (
-    <Frame variant="work">
+    <Frame variant="work" tape={title} badge={name ? `${name} · ${role}` : undefined}>
       <Protected>
         {links?.length ? (
           <div className="shell">
-            <nav className="rail" aria-label="Spațiu de lucru">
-              {parent && (
-                <Link className="rail-parent" href={parent.href}>
-                  <span aria-hidden="true">←</span> {parent.label}
-                </Link>
-              )}
+            <nav className="rail" aria-label="Workspace">
               <div className="rail-links" ref={rail}>
                 {links.map((link) => (
                   <Link
@@ -128,13 +136,29 @@ export function WorkFrame({
                     href={link.href}
                     key={link.href}
                   >
+                    <i
+                      aria-hidden="true"
+                      className={`nav-icon icon-${link.href.split("/").at(-1) ?? "overview"}`}
+                    />
                     {link.label}
                   </Link>
                 ))}
               </div>
+              {parent && (
+                <Link className="rail-parent" href={parent.href}>
+                  <b>{name?.charAt(0).toUpperCase()}</b>
+                  <span>
+                    {name}
+                    <small>{parent.label} ↗</small>
+                  </span>
+                </Link>
+              )}
             </nav>
             <div className="work-content">
               <Masthead>{title}</Masthead>
+              <p className="work-subtitle">
+                {name} · {role}
+              </p>
               {children}
             </div>
           </div>
@@ -160,25 +184,32 @@ export function useWork<T>(path: string, enabled = true, interval?: (data: T | u
 export function DataList({
   path,
   render,
-  empty = "Nu există rezultate.",
+  empty = "No results yet.",
   paginated = false,
   layout = "list",
+  filter,
 }: {
   path: string;
   render: (row: Row) => ReactNode;
   empty?: string;
   paginated?: boolean;
-  layout?: "list" | "gallery";
+  layout?: "list" | "gallery" | "directory";
+  filter?: (row: Row) => boolean;
 }) {
   const [page, setPage] = useState<string | null>(null);
   const query = useWork<PageData<Row> | Row[]>(cursor(path, page));
-  const items = Array.isArray(query.data) ? query.data : query.data?.items;
+  const rows = Array.isArray(query.data) ? query.data : query.data?.items;
+  const items = filter ? rows?.filter(filter) : rows;
   const next = Array.isArray(query.data) ? null : query.data?.nextCursor;
   return (
     <>
-      <Feedback error={query.error}>{query.isPending ? "Se încarcă…" : null}</Feedback>
+      <Feedback error={query.error}>{query.isPending ? "Loading…" : null}</Feedback>
       {items?.length === 0 && <Feedback>{empty}</Feedback>}
-      <div className={layout === "gallery" ? "rows work-gallery" : "rows"}>
+      <div
+        className={
+          layout === "gallery" ? "rows work-gallery" : layout === "directory" ? "rows directory" : "rows"
+        }
+      >
         {items?.map((row, index) => (
           <div
             className="panel"
@@ -208,7 +239,7 @@ export function DataList({
                 setPage(null);
               }}
             >
-              Prima pagină
+              First page
             </button>
           )}
           {next && (
@@ -218,7 +249,7 @@ export function DataList({
                 setPage(next);
               }}
             >
-              Pagina următoare
+              Next page
             </button>
           )}
         </div>
@@ -234,6 +265,7 @@ export function ActionForm({
   fixed,
   confirmText,
   output,
+  afterSave,
 }: {
   title: string;
   path: string;
@@ -242,6 +274,7 @@ export function ActionForm({
   fixed?: Row;
   confirmText?: string;
   output?: (row: Row) => ReactNode;
+  afterSave?: (row: Row) => void;
 }) {
   const { call } = useSession();
   const cache = useQueryClient();
@@ -292,6 +325,7 @@ export function ActionForm({
         void call<Row | undefined>(path, mutation(method, Object.keys(body).length ? body : undefined))
           .then((answer) => {
             setResult(answer ?? {});
+            afterSave?.(answer ?? {});
             return cache.invalidateQueries({ queryKey: ["work"] });
           })
           .catch(setError)
@@ -334,7 +368,7 @@ export function ActionForm({
                     required={input.required}
                     defaultValue={String(input.initial ?? "")}
                   >
-                    <option value="">Alege…</option>
+                    <option value="">Choose…</option>
                     {input.options?.map((option) => (
                       <option key={option}>{option}</option>
                     ))}
@@ -359,14 +393,14 @@ export function ActionForm({
         ),
       )}
       <button className="button small" disabled={busy}>
-        {busy ? "Se salvează…" : title}
+        {busy ? "Saving…" : title}
       </button>
-      <Feedback error={error}>{result ? "Operațiune finalizată." : null}</Feedback>
+      <Feedback error={error}>{result ? "Operation complete." : null}</Feedback>
       {result && output?.(result)}
     </form>
   );
 }
-export function InviteLink({ row }: { row: Row }) {
+export function InviteLink({ row, brand = false }: { row: Row; brand?: boolean }) {
   const token = scalar(row.token ?? row.invitationToken);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -378,14 +412,16 @@ export function InviteLink({ row }: { row: Row }) {
         className="button outline"
         onClick={() => {
           void navigator.clipboard
-            .writeText(`${location.origin}/invite#token=${encodeURIComponent(token)}`)
+            .writeText(
+              `${location.origin}/invite${brand ? "?role=brand" : ""}#token=${encodeURIComponent(token)}`,
+            )
             .then(() => {
               setCopied(true);
             })
             .catch(setError);
         }}
       >
-        {copied ? "Link copiat" : "Copiază linkul invitației"}
+        {copied ? "Link copied" : "Copy invitation link"}
       </button>
       <Feedback error={error} />
     </div>
