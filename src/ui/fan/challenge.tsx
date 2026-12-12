@@ -1,4 +1,5 @@
 "use client";
+import { Celebration } from "./motion";
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -840,6 +841,7 @@ function Unlocked({ base, challenge, reward }: { base: string; challenge: Challe
     : null;
   return (
     <BrandScreen challenge={challenge} back={`${base}/challenges`} hero={232}>
+      {reward?.allocationId && <Celebration id={reward.allocationId} />}
       <h1 className="fan-title fan-title-reward">Reward unlocked</h1>
       <div className="fan-brand-reward">
         <span className="fan-brand-reward-fill" aria-hidden="true" />

@@ -145,6 +145,29 @@ function AccountForm({
     }
   }
   const register = mode === "register";
+  if (!register && problem === "Wrong email or password.")
+    return (
+      <FanError
+        base="/"
+        back="/"
+        tape="LET’S TRY AGAIN"
+        title="Wrong email or password"
+        text="Use the email the organizer invited, then try again."
+        tip="Forgot it? Ask the organizer for a new invite."
+      >
+        <button
+          className="fan-button primary"
+          onClick={() => {
+            setProblem("");
+          }}
+        >
+          Try again
+        </button>
+        <button className="fan-button secondary" onClick={onSwitch}>
+          Create account
+        </button>
+      </FanError>
+    );
   return (
     <ArtistScreen
       tape={register ? "ARTIST ACCOUNT" : "LOG IN AS ARTIST"}

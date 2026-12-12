@@ -149,7 +149,7 @@ test("guest camera capture submits once and completes the real search pipeline",
     await stopped(page);
     // The fake camera shows no real face, so the server ends in "no photos" or "try that again".
     const finished = page.getByRole("heading", {
-      name: /^(No photos yet|Try that again|\d+ photos? of you)$/,
+      name: /^(No photos yet|No photos found|Try that again|\d+ photos? of you)$/,
     });
     await expect(finished).toBeVisible({ timeout: 45000 });
     expect(creates).toBe(1);

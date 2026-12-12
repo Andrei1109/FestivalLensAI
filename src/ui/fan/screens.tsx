@@ -1,6 +1,7 @@
 "use client";
-import Image from "next/image";
+
 import Link from "next/link";
+import { Intro } from "./motion";
 import type { ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { PageData } from "../http";
@@ -31,7 +32,7 @@ export function FanScreen({
   );
 }
 
-/** Home (238:2121). */
+/** Home (249:3311). */
 export function FanHome({ base, festivalId }: { base: string; festivalId: string }) {
   const participant = useParticipant(festivalId);
   const recent = useQuery({
@@ -42,6 +43,7 @@ export function FanHome({ base, festivalId }: { base: string; festivalId: string
   const tiles = (recent.data?.items ?? []).filter((photo) => photo.thumbnailUrl).slice(0, 3);
   return (
     <FanScreen base={base} active="home">
+      <Intro />
       <Header tape={homeTape} right={<MenuLink base={base} />} />
       <section className="fan-home">
         <h1 className="fan-display">
@@ -49,17 +51,47 @@ export function FanHome({ base, festivalId }: { base: string; festivalId: string
           <br />
           in the crowd
         </h1>
-        <div className="fan-polaroids" aria-hidden="true">
-          <div className="fan-polaroid left">
-            <Image src="/ui/home-polaroid-left.png" alt="" width={150} height={144} />
-          </div>
-          <div className="fan-polaroid right">
-            <Image src="/ui/home-polaroid-right.png" alt="" width={150} height={144} />
-          </div>
-          <div className="fan-polaroid main">
-            <Image src="/ui/home-polaroid-main.png" alt="" width={210} height={136} preload />
-          </div>
-          <img className="fan-viewfinder" src="/ui/viewfinder.svg" alt="" width={84} height={84} />
+        <div
+          className="fan-polaroids"
+          aria-hidden="true"
+          onPointerMove={(event) => {
+            const node = event.currentTarget;
+            const bounds = node.getBoundingClientRect();
+            node.style.setProperty("--lean", String((event.clientX - bounds.left) / bounds.width - 0.5));
+          }}
+          onPointerLeave={(event) => {
+            event.currentTarget.style.removeProperty("--lean");
+          }}
+          onClick={(event) => {
+            if (
+              !(event.target instanceof HTMLImageElement) ||
+              matchMedia("(prefers-reduced-motion: reduce)").matches
+            )
+              return;
+            const node = event.target;
+            const frames = [
+              { scale: "1", rotate: "0deg" },
+              { scale: "1.12", rotate: "3deg", offset: 0.35 },
+              { scale: ".97", rotate: "-2deg", offset: 0.7 },
+              { scale: "1", rotate: "0deg" },
+            ];
+            node.animate(frames, { duration: 620, easing: "ease-out" });
+            if (node.classList.contains("main"))
+              node.nextElementSibling?.animate(frames, { duration: 620, easing: "ease-out" });
+            else node.animate([{ zIndex: 2 }, { zIndex: 2 }], 900);
+          }}
+        >
+          <img className="fan-polaroid left" src="/ui/snapshot-0.webp" alt="" width={209} height={219} />
+          <img className="fan-polaroid right" src="/ui/snapshot-1.webp" alt="" width={206} height={217} />
+          <img
+            className="fan-polaroid main"
+            src="/ui/snapshot-2.webp"
+            alt=""
+            width={308}
+            height={285}
+            fetchPriority="high"
+          />
+          <img className="fan-viewfinder" src="/ui/viewfinder.svg" alt="" width={148} height={148} />
         </div>
         <Link className="fan-find" href={`${base}/find-photos`}>
           <img src="/ui/scan.svg" alt="" width={28} height={28} />

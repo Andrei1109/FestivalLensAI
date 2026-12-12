@@ -1,0 +1,561 @@
+/* The demo omits 44px of device chrome. Preserve Section 1 positions at 844px. */
+.fan {
+  --chrome: clamp(0px, 100dvh - 800px, 44px);
+}
+.fan .fan-header {
+  height: calc(86px + var(--chrome));
+}
+.fan-header :is(.fan-header-left, .fan-header-right) {
+  top: calc(8px + var(--chrome));
+}
+.fan-header .fan-tape {
+  top: calc(80.72px + var(--chrome));
+}
+.fan .fan-menu {
+  padding-top: calc(10px + var(--chrome));
+}
+.fan-header .fan-texture {
+  height: 100%;
+}
+.rolling-words {
+  display: none;
+}
+.fan-marquee {
+  display: flex;
+  gap: 14px;
+  padding-right: 14px;
+  width: max-content;
+  align-items: center;
+  flex: none;
+}
+.fan-intro:not([hidden]) {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  z-index: 30;
+  background: var(--yellow);
+  border: none;
+  color: var(--ink);
+  padding: 0;
+}
+.fan-intro span {
+  position: relative;
+  width: min(72vw, 520px, 85vh);
+  aspect-ratio: 1080/585;
+}
+.fan-intro svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  fill: currentColor;
+}
+.fan-intro strong {
+  position: absolute;
+  top: calc(100% + 32px);
+  left: 0;
+  right: 0;
+  font: 800 clamp(20px, 4.6vw, 30px)/1.1 var(--fan-heading);
+  text-wrap: balance;
+}
+.fan-intro::after,
+.fan-polaroids::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: white;
+  opacity: 0;
+  pointer-events: none;
+}
+.fan-polaroids::after {
+  inset: 75px 37px 4px 45px;
+  z-index: 4;
+  border-radius: 8px;
+}
+.fan-wipe,
+.fan-confetti {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  overflow: hidden;
+  pointer-events: none;
+}
+.motion-bands {
+  position: absolute;
+  inset: -12vh -30vmax;
+  display: flex;
+  flex-direction: column;
+  rotate: -8deg;
+}
+.motion-band {
+  --from: -110%;
+  --to: 110%;
+  display: flex;
+  flex: 1;
+  align-items: center;
+  white-space: nowrap;
+  overflow: hidden;
+  background: var(--ink);
+  color: var(--yellow);
+  margin-bottom: -1px;
+  animation:
+    band-enter 0.3s cubic-bezier(0.2, 0.8, 0.2, 1) backwards,
+    band-exit 0.3s cubic-bezier(0.6, 0, 0.9, 0.4) forwards;
+}
+.motion-band:nth-child(even) {
+  --from: 110%;
+  --to: -110%;
+}
+.motion-band:nth-child(3n + 2) {
+  background: var(--pink);
+  color: var(--ink);
+}
+.motion-band:nth-child(3n) {
+  background: var(--yellow);
+  color: var(--ink);
+}
+.motion-band div {
+  display: flex;
+  animation: drift-tape 5s linear infinite;
+}
+.motion-band:nth-child(even) div {
+  animation-direction: reverse;
+}
+.motion-band span {
+  font: 700 min(11vh, 72px) var(--display);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.motion-band b {
+  color: var(--pink);
+  margin-inline: 28px;
+  font-size: 0.7em;
+}
+.motion-band:nth-child(3n + 2) b {
+  color: var(--ink);
+}
+.motion-shout {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  animation:
+    shout 0.3s 0.2s cubic-bezier(0.3, 1.7, 0.4, 1) backwards,
+    fade-out 0.18s 0.76s forwards;
+}
+.motion-shout strong {
+  font:
+    800 min(12vw, 120px)/1.02 "Bricolage Grotesque",
+    sans-serif;
+  text-transform: uppercase;
+  background: var(--ink);
+  color: var(--yellow);
+  padding: 0.08em 0.22em 0.12em;
+  box-shadow: 0 10px var(--pink);
+  rotate: -4deg;
+}
+.fan-ripple {
+  position: fixed;
+  pointer-events: none;
+  z-index: 19;
+  width: 20px;
+  height: 20px;
+  margin: -10px;
+  border-radius: 50%;
+  background: #ff4db388;
+  animation: tap-ring 0.5s ease-out forwards;
+}
+.fan-confetti i,
+.fan-confetti b {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 8px;
+  height: 14px;
+}
+.fan-confetti b {
+  font-size: 22px;
+}
+@keyframes band-enter {
+  from {
+    transform: translateX(var(--from));
+  }
+}
+@keyframes band-exit {
+  to {
+    transform: translateX(var(--to));
+  }
+}
+@keyframes shout {
+  from {
+    opacity: 0;
+    transform: scale(0.5) rotate(8deg);
+  }
+}
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes drift-tape {
+  to {
+    transform: translateX(-50%);
+  }
+}
+@keyframes roll-words {
+  to {
+    transform: translateY(1083.32px);
+  }
+}
+@keyframes tap-ring {
+  to {
+    opacity: 0;
+    scale: 9;
+  }
+}
+@keyframes focus-word {
+  0% {
+    opacity: 0;
+    filter: blur(26px);
+    transform: scale(1.18);
+  }
+  40% {
+    opacity: 1;
+    filter: blur(5px);
+    transform: scale(1.02);
+  }
+  60% {
+    filter: blur(15px);
+    transform: scale(1.08);
+  }
+  88%,
+  100% {
+    opacity: 1;
+    filter: none;
+    transform: scale(1);
+  }
+}
+@keyframes focus-corner {
+  0% {
+    translate: calc(var(--x) * 230px) calc(var(--y) * 230px);
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+  }
+  38% {
+    translate: calc(var(--x) * 40px) calc(var(--y) * 40px);
+  }
+  58% {
+    translate: calc(var(--x) * 120px) calc(var(--y) * 120px);
+  }
+  86% {
+    translate: calc(var(--x) * -22px) calc(var(--y) * -22px);
+  }
+  100% {
+    translate: 0 0;
+  }
+}
+@keyframes snap-flash {
+  18% {
+    opacity: 0.9;
+  }
+}
+@keyframes shutter {
+  30% {
+    scale: 0.95;
+  }
+}
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(26px);
+  }
+}
+@keyframes menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(22px) rotate(-2deg) scale(0.96);
+  }
+}
+@keyframes title-in {
+  from {
+    opacity: 0;
+    transform: translateY(-30px) scale(0.92);
+  }
+}
+@keyframes photo-in {
+  from {
+    opacity: 0;
+    transform: translateY(46px) rotate(var(--angle, -9deg)) scale(0.6);
+  }
+}
+@keyframes finder-in {
+  from {
+    opacity: 0;
+    transform: scale(2.1) rotate(12deg);
+  }
+}
+@keyframes photo-snap {
+  0% {
+    opacity: 0;
+    filter: brightness(2.6);
+    transform: scale(1.12) rotate(-3deg);
+  }
+  25% {
+    opacity: 1;
+  }
+  100% {
+    filter: brightness(1);
+  }
+}
+@keyframes float-photo {
+  to {
+    translate: var(--dx, 0px) var(--dy, -6px);
+  }
+}
+@keyframes check-pop {
+  from {
+    scale: 0.4;
+    opacity: 0;
+  }
+}
+@keyframes shake-badge {
+  25% {
+    translate: -7px 0;
+  }
+  75% {
+    translate: 7px 0;
+  }
+}
+@keyframes breathe {
+  50% {
+    scale: 1.03;
+  }
+}
+@keyframes radar {
+  to {
+    rotate: 1turn;
+  }
+}
+@keyframes shine-card {
+  to {
+    left: 130%;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .fan-intro {
+    animation: fade-out 0.35s 3.3s ease-in forwards;
+  }
+  .fan-intro span {
+    animation: shutter 0.35s 1.8s;
+  }
+  .intro-word {
+    transform-origin: center;
+    animation: focus-word 1.8s ease-in-out both;
+  }
+  .intro-corner {
+    --x: -1;
+    --y: -1;
+    animation: focus-corner 1.8s ease-in-out both;
+  }
+  .intro-corner:nth-child(odd) {
+    --x: 1;
+  }
+  .intro-corner:nth-child(n + 4) {
+    --y: 1;
+  }
+  .fan-intro::after {
+    animation: snap-flash 0.38s 1.8s ease-out;
+  }
+  .fan-intro strong {
+    animation: rise-in 0.45s 2.05s backwards;
+  }
+  .fan-header .fan-texture {
+    display: none;
+  }
+  .rolling-words {
+    display: block;
+    position: absolute;
+    left: calc(50% - 195px);
+    width: 390px;
+    height: 100%;
+    overflow: hidden;
+  }
+  .rolling-words span {
+    position: absolute;
+    top: -1083.32px;
+    width: 50px;
+    height: 1700px;
+    background-size: 50px 1083.32px;
+    animation: roll-words 66s linear infinite;
+  }
+  .rolling-words span:nth-child(even) {
+    animation-direction: reverse;
+  }
+  .fan-marquee {
+    animation-name: drift-tape;
+    animation-timing-function: linear;
+    animation-iteration-count: infinite;
+  }
+  .intro-playing .fan-home {
+    --start: 3.55s;
+  }
+  .fan-home {
+    --start: 0s;
+    --spring: cubic-bezier(0.3, 1.6, 0.5, 1);
+  }
+  .fan-display {
+    animation: title-in 0.52s var(--spring) var(--start) backwards;
+  }
+  .fan-polaroid.left {
+    --dx: -3px;
+    --dy: -9px;
+    animation:
+      photo-in 0.62s var(--spring) calc(var(--start) + 0.38s) backwards,
+      float-photo 3.6s ease-in-out infinite alternate;
+  }
+  .fan-polaroid.right {
+    --dx: 3px;
+    --dy: -8px;
+    --angle: 9deg;
+    animation:
+      photo-in 0.62s var(--spring) calc(var(--start) + 0.76s) backwards,
+      float-photo 4.1s 0.5s ease-in-out infinite alternate;
+  }
+  .fan-viewfinder {
+    animation:
+      finder-in 0.52s cubic-bezier(0.2, 0.9, 0.3, 1) calc(var(--start) + 1.22s) backwards,
+      float-photo 4.6s 0.2s ease-in-out infinite alternate;
+  }
+  .fan-polaroid.main {
+    animation:
+      photo-snap 0.8s cubic-bezier(0.3, 1.4, 0.5, 1) calc(var(--start) + 1.8s) backwards,
+      float-photo 4.6s 0.2s ease-in-out infinite alternate;
+  }
+  .fan-polaroids::after {
+    animation: snap-flash 0.46s calc(var(--start) + 1.72s);
+  }
+  .fan-find,
+  .fan-tiles {
+    animation: rise-in 0.44s cubic-bezier(0.3, 1.4, 0.5, 1) calc(var(--start) + 0.2s) backwards;
+  }
+  .fan-tiles {
+    animation-delay: calc(var(--start) + 0.33s);
+  }
+  .fan-menu-row {
+    animation: menu-in 0.42s cubic-bezier(0.3, 1.5, 0.5, 1) backwards;
+  }
+  .fan-menu-row:nth-child(2) {
+    animation-delay: 0.105s;
+  }
+  .fan-menu-row:nth-child(3) {
+    animation-delay: 0.15s;
+  }
+  .fan-menu-row:nth-child(4) {
+    animation-delay: 0.195s;
+  }
+  .fan-menu-row:nth-child(5) {
+    animation-delay: 0.24s;
+  }
+  .fan-menu-row:nth-child(6) {
+    animation-delay: 0.285s;
+  }
+  .fan-menu-row:nth-child(7) {
+    animation-delay: 0.33s;
+  }
+  .fan-page
+    > :is(
+      .fan-title,
+      .fan-chips,
+      .fan-tabs,
+      .fan-actions,
+      .fan-check,
+      .fan-consent-hero,
+      .fan-artist-hero,
+      .fan-progress-card
+    ),
+  .fan-reward,
+  .fan-photo,
+  .fan-scan-card,
+  .fan-steps li,
+  .fan-rules li,
+  .fan-checks li,
+  .fan-challenge-card {
+    animation: rise-in 0.42s cubic-bezier(0.2, 0.9, 0.3, 1) backwards;
+  }
+  .fan-page > :is(.fan-actions, .fan-check),
+  .fan-steps li:nth-child(4) {
+    animation-delay: 0.3s;
+  }
+  .fan-page > :is(.fan-chips, .fan-tabs, .fan-artist-hero, .fan-consent-hero),
+  .fan-steps li:nth-child(2),
+  .fan-rules li:nth-child(2) {
+    animation-delay: 0.1s;
+  }
+  .fan-steps li:nth-child(3),
+  .fan-rules li:nth-child(3) {
+    animation-delay: 0.2s;
+  }
+  .fan-error-tile {
+    animation:
+      check-pop 0.55s cubic-bezier(0.3, 1.9, 0.5, 1),
+      shake-badge 0.5s 0.55s 2;
+  }
+  .fan-checks-ok,
+  .fan-steps .done span,
+  .fan-live-badge,
+  .fan-brand-mark {
+    animation: check-pop 0.45s cubic-bezier(0.3, 1.8, 0.5, 1);
+  }
+  .fan-scan-oval,
+  .fan-scan-corner {
+    animation: breathe 2s ease-in-out infinite;
+  }
+  .fan-scan-line {
+    animation-duration: 1.5s;
+  }
+  .fan-search-avatar::before,
+  .fan-nophotos::before {
+    content: "";
+    position: absolute;
+    inset: -8px;
+    border: 2px dashed var(--pink);
+    border-radius: 50%;
+    animation: radar 14s linear infinite;
+    pointer-events: none;
+  }
+  .fan-nophotos::before {
+    inset: auto 10px 0 auto;
+    width: 140px;
+    height: 140px;
+  }
+  .fan-brand-reward-fill {
+    overflow: hidden;
+  }
+  .fan-brand-reward-fill::after {
+    content: "";
+    position: absolute;
+    top: -20%;
+    bottom: -20%;
+    left: -60%;
+    width: 40%;
+    background: linear-gradient(90deg, transparent, #ffffff70, transparent);
+    transform: skewX(-18deg);
+    animation: shine-card 2.8s 1.2s ease-in-out infinite;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fan *,
+  .fan *::before,
+  .fan *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+  .fan-intro,
+  .fan-confetti,
+  .fan-ripple,
+  .fan-wipe {
+    display: none !important;
+  }
+}

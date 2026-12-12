@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { Texture } from "./fan/kit";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { useSession } from "./session";
@@ -24,8 +25,8 @@ export function Frame({
     <div className="console">
       <header className="console-header">
         <div aria-hidden="true" className="console-pattern">
-          {Array.from({ length: 32 }, (_, index) => (
-            <img key={index} src={index % 2 ? "/ui/texture-b.svg" : "/ui/texture-a.svg"} alt="" />
+          {Array.from({ length: 6 }, (_, index) => (
+            <Texture key={index} />
           ))}
         </div>
         <Link

@@ -2,8 +2,8 @@
 import Link from "next/link";
 import { useState } from "react";
 import type { ReactNode } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { mutation, request } from "../http";
+import { useQuery, useInfiniteQuery } from "@tanstack/react-query";
+import { cursor, mutation, request } from "../http";
 import type { PageData } from "../http";
 import type { Photo } from "../festival";
 import { useParticipant } from "../festival";
@@ -87,13 +87,23 @@ function PhotoTile({ photo, index, href }: { photo?: Photo; index: number; href?
 /** A6 · Festival gallery (220:16871). Until a public gallery API exists it lists the participant's own photos. */
 export function FanGallery({ base, festivalId, tape }: { base: string; festivalId: string; tape: string }) {
   const participant = useParticipant(festivalId);
-  const photos = useQuery({
+  const [filter, setFilter] = useState("All");
+  const photos = useInfiniteQuery({
     queryKey: ["fan-gallery", festivalId, participant.principal],
-    queryFn: () => participant.call<PageData<Photo>>(`/festivals/${festivalId}/photos/mine?limit=30`),
+    initialPageParam: null as string | null,
+    queryFn: ({ pageParam }) =>
+      participant.call<PageData<Photo>>(cursor(`/festivals/${festivalId}/photos/mine?limit=30`, pageParam)),
+    getNextPageParam: (page) => page.nextCursor,
     enabled: Boolean(participant.principal),
   });
-  const items = (photos.data?.items ?? []).filter((photo) => photo.thumbnailUrl);
-  const shown: (Photo | undefined)[] = items.length ? items : [undefined, undefined, undefined, undefined];
+  const items = photos.data?.pages.flatMap((page) => page.items).filter((photo) => photo.thumbnailUrl) ?? [];
+  const shown = items.filter(
+    (photo) =>
+      filter === "All" ||
+      (filter === "Approved"
+        ? photo.moderationStatus === "APPROVED"
+        : photo.moderationStatus === "PENDING_REVIEW"),
+  );
   const columns = [shown.filter((_, i) => i % 2 === 0), shown.filter((_, i) => i % 2 === 1)];
   return (
     <TitledScreen
@@ -104,26 +114,57 @@ export function FanGallery({ base, festivalId, tape }: { base: string; festivalI
       title="Festival gallery"
     >
       <div className="fan-chips" role="group" aria-label="Filter">
-        <button type="button" className="fan-chip" aria-pressed="true">
-          All
-        </button>
+        {["All", "Approved", "Needs review"].map((label) => (
+          <button
+            type="button"
+            key={label}
+            className="fan-chip"
+            aria-pressed={filter === label}
+            onClick={() => {
+              setFilter(label);
+            }}
+          >
+            {label}
+          </button>
+        ))}
       </div>
       <div className="fan-masonry">
         {columns.map((column, c) => (
           <div key={c}>
             {column.map((photo, i) => (
               <PhotoTile
-                key={photo?.photoId ?? `${String(c)}-${String(i)}`}
+                key={photo.photoId}
                 photo={photo}
                 index={i * 2 + c}
-                href={photo ? `${base}/gallery/${photo.photoId}` : undefined}
+                href={`${base}/gallery/${photo.photoId}`}
               />
             ))}
           </div>
         ))}
       </div>
-      {!items.length && (!participant.principal || !photos.isPending) && (
-        <p className="fan-note">Your approved festival photos will appear here.</p>
+      {photos.error ? (
+        <p className="fan-note" role="alert">
+          Could not load your photos. <button onClick={() => void photos.refetch()}>Retry</button>
+        </p>
+      ) : (
+        !shown.length && (
+          <p className="fan-note">
+            {participant.principal && photos.isPending
+              ? "Loading photos…"
+              : items.length
+                ? "No photos in this filter."
+                : "Your festival uploads will appear here."}
+          </p>
+        )
+      )}
+      {photos.hasNextPage && (
+        <button
+          className="fan-button secondary"
+          disabled={photos.isFetchingNextPage}
+          onClick={() => void photos.fetchNextPage()}
+        >
+          Load more
+        </button>
       )}
       <div className="fan-actions">
         <Link className="fan-button primary" href={`${base}/find-photos`}>
@@ -188,8 +229,12 @@ export function FanPhoto({
           onClick={() => {
             void navigator.clipboard
               .writeText(photoId)
-              .then(() => setNotice("Photo ID copied. Send it to the organizer to request removal."))
-              .catch(() => setNotice(`Photo ID: ${photoId}`));
+              .then(() => {
+                setNotice("Photo ID copied. Send it to the organizer to request removal.");
+              })
+              .catch(() => {
+                setNotice(`Photo ID: ${photoId}`);
+              });
           }}
         >
           Copy ID
@@ -278,7 +323,7 @@ export function FanRewards({ base }: { base: string }) {
             <Link href={`/auth/login?next=${encodeURIComponent(`${base}/rewards`)}`}>Log in</Link>
           </p>
         )}
-        {items.map((item) => {
+        {items.map((item, index) => {
           const usable = item.status === "ALLOCATED";
           const style = usable ? (rewardStyles[usableCount++ % 2] ?? "navy") : "ink";
           const content = (
@@ -309,13 +354,18 @@ export function FanRewards({ base }: { base: string }) {
           return usable ? (
             <Link
               key={item.allocationId}
+              style={{ animationDelay: `${120 + Math.min(index, 8) * 90}ms` }}
               className={`fan-reward ${style}`}
               href={`${base}/challenges/${item.challenge.id}`}
             >
               {content}
             </Link>
           ) : (
-            <div key={item.allocationId} className="fan-reward ink">
+            <div
+              key={item.allocationId}
+              style={{ animationDelay: `${120 + Math.min(index, 8) * 90}ms` }}
+              className="fan-reward ink"
+            >
               {content}
             </div>
           );

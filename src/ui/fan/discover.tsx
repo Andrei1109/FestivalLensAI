@@ -189,7 +189,7 @@ function Consent({
           in control
         </h2>
         <p className="fan-consent-sub">Three simple rules.</p>
-        <img className="fan-consent-person" src="/ui/consent-person.png" alt="" />
+        <img className="fan-consent-person" src="/ui/consent-person.webp" alt="" />
       </div>
       <ol className="fan-rules">
         {rules.map(([title, text], index) => (
@@ -613,40 +613,71 @@ function Notify({ base, festivalId }: { base: string; festivalId: string }) {
 /** C2b · No photos yet (237:15265). */
 function NoPhotos({ base, search }: { base: string; search: SearchState }) {
   const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const pending = Boolean(search.check.data?.pendingPhotos);
+  async function retry() {
+    setBusy(true);
+    try {
+      await search.withdraw();
+      router.push(`${base}/find-photos/selfie`);
+    } catch (problem) {
+      setError(message(problem));
+      setBusy(false);
+    }
+  }
   return (
-    <TitledScreen base={base} active="home" back={base} tape={["WE KEEP LOOKING"]} title="No photos yet">
-      <div className="fan-nophotos">
-        <img className="fan-shape" src="/ui/nophotos-fill.svg" alt="" />
-        <img className="fan-shape" src="/ui/nophotos-texture.svg" alt="" />
-        <img className="fan-shape" src="/ui/nophotos-outline.svg" alt="" />
-        <h2>
-          Still looking
-          <br />
-          for you
-        </h2>
-        <p>
-          New photos
-          <br />
-          arrive all day.
+    <TitledScreen
+      base={base}
+      active="home"
+      back={base}
+      tape={["WE KEEP LOOKING"]}
+      title={pending ? "No photos yet" : null}
+    >
+      {!pending ? (
+        <>
+          <p className="fan-eyebrow fan-eyebrow-top">0 PHOTOS OF YOU</p>
+          <h1 className="fan-title">My photos</h1>
+          <div className="fan-empty">
+            <h2>No photos found</h2>
+            <p>
+              Try a new selfie in better light,
+              <br />
+              or check back after the next show.
+            </p>
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="fan-nophotos">
+            <img className="fan-shape" src="/ui/nophotos-fill.svg" alt="" />
+            <img className="fan-shape" src="/ui/nophotos-texture.svg" alt="" />
+            <img className="fan-shape" src="/ui/nophotos-outline.svg" alt="" />
+            <h2>
+              Still looking
+              <br />
+              for you
+            </h2>
+            <p>
+              New photos
+              <br />
+              arrive all day.
+            </p>
+            <img className="fan-nophotos-person" src="/ui/nophotos-person.webp" alt="" />
+          </div>
+          <p className="fan-nophotos-tip">
+            Some photos are still being processed. Search again in a few minutes.
+          </p>
+        </>
+      )}
+      {error && (
+        <p role="alert" className="fan-form-error">
+          {error}
         </p>
-        <img className="fan-nophotos-person" src="/ui/nophotos-person.png" alt="" />
-      </div>
-      <p className="fan-nophotos-tip">
-        {search.check.data?.pendingPhotos
-          ? "Some photos are still being processed. Search again in a few minutes."
-          : "Tip: photographers upload after each show."}
-      </p>
+      )}
       <div className="fan-actions">
-        <button
-          type="button"
-          className="fan-button primary"
-          onClick={() => {
-            void search.withdraw().then(() => {
-              router.push(`${base}/find-photos/selfie`);
-            });
-          }}
-        >
-          Search again
+        <button type="button" className="fan-button primary" disabled={busy} onClick={() => void retry()}>
+          {busy ? "Preparing…" : pending ? "Search again" : "Retake selfie"}
         </button>
         <Link className="fan-button secondary" href={`${base}/gallery`}>
           Browse the gallery

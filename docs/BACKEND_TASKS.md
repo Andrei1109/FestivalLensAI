@@ -350,3 +350,4 @@ Verification for this update: 74 unit tests, 50 integration tests and 105 pgTAP 
 
 - **REVIEW** · Integrarea consolelor cu API-urile existente, păstrarea camerei ADR-020 și a uploadului, înlocuirea interfeței vechi. Verificarea vizuală și funcțională urmează după primul push, conform cererii ownerului.
 - **REVIEW** · Beach Please este singurul festival public din staging. Celelalte patru sunt arhivate, nu șterse fizic.
+- **REVIEW** · Prima rundă a trecut (75 unitare, 53 integrare, 117 pgTAP, 13 E2E). Urmează reverificarea animațiilor, moderării și stărilor goale.

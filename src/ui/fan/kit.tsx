@@ -17,7 +17,7 @@ const columns: [number, number, "a" | "b"][] = [
 ];
 
 /** Texture variants: asset prefix and column length (px) of the rotated festival-name columns. */
-export const textures = { home: ["texture", 4343.3], gallery: ["texture-gallery", 1951.46] } as const;
+export const textures = { home: ["texture", 4315.77], gallery: ["texture-gallery", 1951.46] } as const;
 export type TextureName = keyof typeof textures;
 
 /** Side text texture: seven rotated festival-name columns behind the coloured header. */
@@ -39,15 +39,20 @@ export function Texture({ name = "home" }: { name?: TextureName }) {
 }
 
 export function PosterTape({ items }: { items: string[] }) {
-  const words = Array.from({ length: 6 }, (_, index) => items[index % items.length] ?? "");
+  const length = items.reduce((sum, item) => sum + item.length * 8 + 36, 0);
+  const copies = Math.ceil(831 / Math.max(1, length));
   return (
     <div className="fan-tape" aria-hidden="true">
-      {words.map((word, index) => (
-        <span key={`${word}-${String(index)}`}>
-          <b>{word}</b>
-          <i>✦</i>
-        </span>
-      ))}
+      <div className="fan-marquee" style={{ animationDuration: `${(copies * length) / 18}s` }}>
+        {Array.from({ length: copies * 2 }, (_, i) =>
+          items.map((word, j) => (
+            <span key={`${i}-${j}`}>
+              <b>{word}</b>
+              <i>✦</i>
+            </span>
+          )),
+        )}
+      </div>
     </div>
   );
 }
@@ -103,6 +108,14 @@ export function Header({
 }) {
   return (
     <header className={`fan-header fan-header-${tone}`}>
+      <div className="rolling-words" aria-hidden="true">
+        {columns.map(([left, , kind], i) => (
+          <span
+            key={left}
+            style={{ left, backgroundImage: `url(/ui/words-${kind}.svg)`, backgroundPositionY: -i * 97 }}
+          />
+        ))}
+      </div>
       <Texture name={texture} />
       <PosterTape items={tape} />
       {left && <div className="fan-header-left">{left}</div>}

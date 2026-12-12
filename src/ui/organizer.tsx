@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Feedback, Status, useAccount } from "./base";
@@ -34,9 +35,10 @@ const sections = [
   ["program", "Artists"],
   ["photos", "Photos"],
   ["challenges", "Challenges"],
-  ["activity", "Activity"],
+  ["later", "Coming later"],
 ];
 const related: Record<string, string> = {
+  activity: "overview",
   zones: "settings",
   team: "settings",
   gallery: "photos",
@@ -57,7 +59,13 @@ function AddDialog({ title, children }: { title: string; children: React.ReactNo
       >
         {title}
       </button>
-      <dialog aria-label={title} ref={ref} onClose={() => setOpen(false)}>
+      <dialog
+        aria-label={title}
+        ref={ref}
+        onClose={() => {
+          setOpen(false);
+        }}
+      >
         <div className="actions">
           <h2>{title}</h2>
           <button className="button outline small" onClick={() => ref.current?.close()}>
@@ -127,7 +135,9 @@ function QR({ base, slug }: { base: string; slug: string }) {
     if (!image.data) return;
     const src = URL.createObjectURL(image.data);
     setUrl(src);
-    return () => URL.revokeObjectURL(src);
+    return () => {
+      URL.revokeObjectURL(src);
+    };
   }, [image.data]);
   return (
     <section className="entrance">
@@ -301,7 +311,9 @@ function CreatePartner({ base, fields, brand = false }: { base: string; fields: 
       path={`${base}/${kind}s`}
       title={`Add ${kind}`}
       fields={fields}
-      afterSave={(row) => setCreated(scalar(row.artistId ?? row.id))}
+      afterSave={(row) => {
+        setCreated(scalar(row.artistId ?? row.id));
+      }}
     />
   );
 }
@@ -502,6 +514,46 @@ function Partners({ base }: { base: string }) {
     </div>
   );
 }
+function ReviewActions({ base, photo }: { base: string; photo: Photo }) {
+  const { call } = useSession();
+  const cache = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  async function decide(action: "approve" | "reject") {
+    if (
+      busy ||
+      !confirm(action === "approve" ? "Approve this photo for the festival?" : "Reject this photo?")
+    )
+      return;
+    setBusy(true);
+    setError(null);
+    try {
+      await call(`${base}/photos/${photo.photoId}/${action}`, mutation("POST", {}));
+      await cache.invalidateQueries({ queryKey: ["work"] });
+    } catch (problem) {
+      setError(problem);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div>
+      <div className="review-actions">
+        <button className="button small" disabled={busy} onClick={() => void decide("reject")}>
+          Reject
+        </button>
+        <button
+          className="button small outline"
+          disabled={busy || !photo.thumbnailUrl}
+          onClick={() => void decide("approve")}
+        >
+          Keep
+        </button>
+      </div>
+      <Feedback error={error} />
+    </div>
+  );
+}
 function Photos({ id, section }: { id: string; section: string }) {
   const { call, identity } = useSession();
   const [page, setPage] = useState<string | null>(null);
@@ -516,7 +568,7 @@ function Photos({ id, section }: { id: string; section: string }) {
   return (
     <>
       {festival.data?.slug && (
-        <Link className="button" href={`/f/${festival.data.slug}/upload`}>
+        <Link className="button add-trigger" href={`/f/${festival.data.slug}/upload`}>
           Upload photos
         </Link>
       )}
@@ -540,45 +592,49 @@ function Photos({ id, section }: { id: string; section: string }) {
           );
           location.assign(result.url);
         }}
-        action={(item) => (
-          <details>
-            <summary>Moderation actions</summary>
-            {(item.moderationStatus === "PENDING_REVIEW" || item.moderationStatus === "PENDING") &&
-              (["approve", "reject"] as const).map((action) => (
-                <ActionForm
-                  key={action}
-                  path={`${base}/photos/${item.photoId}/${action}`}
-                  title={action === "approve" ? "Approve" : "Reject"}
-                  fields={[field("reason", "Reason", "textarea")]}
-                  confirmText="Confirm this moderation decision?"
-                />
-              ))}
-            {item.moderationStatus === "APPROVED" && (
-              <>
-                <ActionForm
-                  path={`${base}/photos/${item.photoId}/hide`}
-                  title="Hide"
-                  fields={[field("reason", "Reason", "textarea")]}
-                  confirmText="Hide this photo?"
-                />
-                <ActionForm
-                  path={`${base}/photos/${item.photoId}/discovery`}
-                  method="PUT"
-                  title="Update visibility"
-                  fields={[
-                    field("eligible", "Eligible for search", "checkbox"),
-                    field("publicMatching", "Allow guests to find matches at this festival", "checkbox"),
-                    field("allowDownload", "Allow listed participants to download matches", "checkbox"),
-                    field("rightsConfirmed", "I have the rights to this photo", "checkbox"),
-                    field("audience", "User or guest identifiers (user:… or guest:…)", "list"),
-                  ]}
-                  fixed={{ audience: [] }}
-                  confirmText="Replace access permissions for this photo?"
-                />
-              </>
-            )}
-          </details>
-        )}
+        action={(item) =>
+          item.moderationStatus === "PENDING_REVIEW" ? (
+            <ReviewActions base={base} photo={item} />
+          ) : item.moderationStatus === "APPROVED" || item.moderationStatus === "PENDING" ? (
+            <details>
+              <summary>Moderation actions</summary>
+              {item.moderationStatus === "PENDING" &&
+                (["approve", "reject"] as const).map((action) => (
+                  <ActionForm
+                    key={action}
+                    path={`${base}/photos/${item.photoId}/${action}`}
+                    title={action === "approve" ? "Approve" : "Reject"}
+                    fields={[field("reason", "Reason", "textarea")]}
+                    confirmText="Confirm this moderation decision?"
+                  />
+                ))}
+              {item.moderationStatus === "APPROVED" && (
+                <>
+                  <ActionForm
+                    path={`${base}/photos/${item.photoId}/hide`}
+                    title="Hide"
+                    fields={[field("reason", "Reason", "textarea")]}
+                    confirmText="Hide this photo?"
+                  />
+                  <ActionForm
+                    path={`${base}/photos/${item.photoId}/discovery`}
+                    method="PUT"
+                    title="Update visibility"
+                    fields={[
+                      field("eligible", "Eligible for search", "checkbox"),
+                      field("publicMatching", "Allow guests to find matches at this festival", "checkbox"),
+                      field("allowDownload", "Allow listed participants to download matches", "checkbox"),
+                      field("rightsConfirmed", "I have the rights to this photo", "checkbox"),
+                      field("audience", "User or guest identifiers (user:… or guest:…)", "list"),
+                    ]}
+                    fixed={{ audience: [] }}
+                    confirmText="Replace access permissions for this photo?"
+                  />
+                </>
+              )}
+            </details>
+          ) : null
+        }
       />
       {data.data?.nextCursor && (
         <button
@@ -657,9 +713,13 @@ function Stream({ base }: { base: string }) {
                 ? "Queue unavailable"
                 : "All caught up"}
         </h3>
-        <Link className="button" href={`${base}/moderation`}>
-          Review photos
-        </Link>
+        {photo ? (
+          <ReviewActions key={photo.photoId} photo={photo} base={base} />
+        ) : (
+          <Link className="button" href={`${base}/moderation`}>
+            Review photos
+          </Link>
+        )}
       </aside>
     </div>
   );
@@ -782,11 +842,13 @@ export function OrganizerScreen({ sections: current, admin }: { sections: string
   return (
     <WorkFrame
       title={
-        key === "overview"
-          ? "Live overview"
-          : key === "settings"
-            ? "Festival setup"
-            : (sections.find(([slug]) => slug === active)?.[1] ?? "Festival")
+        key === "activity"
+          ? "Activity"
+          : key === "overview"
+            ? "Live overview"
+            : key === "settings"
+              ? "Festival setup"
+              : (sections.find(([slug]) => slug === active)?.[1] ?? "Festival")
       }
       parent={{ label: "Festivals", href: "/organizer" }}
       links={links}
@@ -810,7 +872,23 @@ export function OrganizerScreen({ sections: current, admin }: { sections: string
         {active === "challenges" && (
           <Tabs root={staff} selected={key} tabs={{ challenges: "Challenges", submissions: "Submissions" }} />
         )}
-        {key === "settings" ? (
+        {key === "later" ? (
+          <div className="roadmap">
+            {[
+              ["Notifications", "Push alerts to fans"],
+              ["Official photos", "Pro photo uploads"],
+              ["Artist schedule", "Sync the line-up"],
+              ["Auto approvals", "Rules for review"],
+              ["Exports", "Organizer PDF and CSV"],
+            ].map(([title, note]) => (
+              <article key={title}>
+                <span className="status status-positive">Soon</span>
+                <h3>{title}</h3>
+                <p>{note}</p>
+              </article>
+            ))}
+          </div>
+        ) : key === "settings" ? (
           <Setup base={base} />
         ) : key === "zones" ? (
           <Zones base={base} />

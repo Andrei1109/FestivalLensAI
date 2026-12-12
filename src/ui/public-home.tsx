@@ -11,7 +11,7 @@ export function FestivalEntry() {
     <div className="auth-layout">
       <div className="entry-art" aria-hidden="true">
         {["left", "right", "main"].map((position) => (
-          <img key={position} alt="" src={`/ui/home-polaroid-${position}.png`} />
+          <img key={position} alt="" src={`/ui/home-polaroid-${position}.webp`} />
         ))}
       </div>
       <section className="auth-content">

@@ -195,6 +195,28 @@ function Assets({ id, manage }: { id: string; manage: boolean }) {
     </div>
   );
 }
+function DailyChart({ days }: { days: Row[] }) {
+  const max = Math.max(1, ...days.map((row) => Number(row.submissions)));
+  return (
+    <div className="brand-chart" role="group" aria-label="Photos per day">
+      {days.map((row) => {
+        const count = Number(row.submissions);
+        return (
+          <div key={scalar(row.day)}>
+            <strong>{count}</strong>
+            <span
+              style={{
+                height: `${(count / max) * 175}px`,
+                background: count === max ? "var(--pink)" : "var(--ink)",
+              }}
+            />
+            <small>{scalar(row.day).slice(5)}</small>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
 function ChallengeEdit({ id, manage }: { id: string; manage: boolean }) {
   const base = `/challenges/${id}`;
   const item = useWork<Row>(base);
@@ -309,6 +331,7 @@ function ChallengeEdit({ id, manage }: { id: string; manage: boolean }) {
               </label>
             </div>
             <Feedback error={daily.error} />
+            {daily.data?.days.length ? <DailyChart days={daily.data.days} /> : null}
             {daily.data?.days.map((day, index) => (
               <Display key={scalar(day.day) || index} row={day} keys={Object.keys(day)} />
             ))}
@@ -383,7 +406,14 @@ function TemplatePicker({ onSelect, selected }: { onSelect: (row: Row | null) =>
           const id = scalar(row.id);
           const art = Object.hasOwn(templateArt, id) ? templateArt[id] : undefined;
           return (
-            <button type="button" key={id} onClick={() => onSelect(row)} aria-pressed={selected === id}>
+            <button
+              type="button"
+              key={id}
+              onClick={() => {
+                onSelect(row);
+              }}
+              aria-pressed={selected === id}
+            >
               {art && (
                 <span>
                   <img src={`/ui/console/template${art}.webp`} alt="" />
@@ -395,7 +425,13 @@ function TemplatePicker({ onSelect, selected }: { onSelect: (row: Row | null) =>
             </button>
           );
         })}
-        <button type="button" onClick={() => onSelect(null)} aria-pressed={!selected}>
+        <button
+          type="button"
+          onClick={() => {
+            onSelect(null);
+          }}
+          aria-pressed={!selected}
+        >
           <span aria-hidden="true">+</span>
           <strong>Blank challenge</strong>
           <small>Start from zero</small>
@@ -559,7 +595,14 @@ function Analytics({ id }: { id: string }) {
                     </td>
                     {["participants", "submissions", "approved", "approvalRate", "sponsorPhotos"].map(
                       (key) => (
-                        <td key={key}>{scalar(row[key]) || "—"}</td>
+                        <td key={key}>
+                          {key === "approvalRate" && typeof row[key] === "number"
+                            ? new Intl.NumberFormat("en", {
+                                style: "percent",
+                                maximumFractionDigits: 1,
+                              }).format(row[key])
+                            : scalar(row[key]) || "—"}
+                        </td>
                       ),
                     )}
                   </tr>
