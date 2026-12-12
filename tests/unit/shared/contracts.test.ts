@@ -42,6 +42,10 @@ describe("MockImageValidationService", () => {
     expect(a.ruleResults).toEqual([{ ruleId: "r1", outcome: "pass", confidence: 0.9 }]);
   });
 
+  it("does not treat a preview derivative as a manual review marker", async () => {
+    expect((await svc.validateImage(input("photos/p1/preview.webp"))).decision).toBe("approved");
+  });
+
   it("accepts an injected decision function", async () => {
     const forced = new MockImageValidationService(() => "reject");
     expect((await forced.validateImage(input("asset-1"))).ruleResults?.[0]?.outcome).toBe("fail");

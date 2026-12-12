@@ -42,3 +42,8 @@ postman/runs/
 postman/source/
 .venv-face/
 models/
+
+# Playwright artifacts may contain temporary private session state
+playwright-report/
+test-results/
+playwright/.auth/

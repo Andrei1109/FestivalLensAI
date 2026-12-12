@@ -11,7 +11,7 @@ export type MockDecision = "approve" | "reject" | "review" | "timeout" | "fail";
  * MOCK — local development and tests only. Refused in production by env validation.
  *
  * Deterministic. The decision comes from the injected `decide` function, otherwise from a
- * marker in `imageRef.key` ("reject", "review", "timeout", "fail"), otherwise "approve".
+ * delimited marker in `imageRef.key` ("reject", "review", "timeout", "fail"), otherwise "approve".
  * Every rule passes on approve, fails on reject and is uncertain on review.
  */
 export class MockImageValidationService implements ImageValidationService {
@@ -56,8 +56,9 @@ export class MockImageValidationService implements ImageValidationService {
 }
 
 function markerDecision(key: string): MockDecision {
+  const segments = key.split(/[^a-z0-9]+/);
   for (const marker of ["timeout", "fail", "reject", "review"] as const) {
-    if (key.includes(marker)) return marker;
+    if (segments.includes(marker)) return marker;
   }
   return "approve";
 }

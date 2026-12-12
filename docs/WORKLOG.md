@@ -788,6 +788,67 @@ pgTAP `004` acoperă:
 - Verificare read-only în DB staging: ambele poze `face_index_status = INDEXED`, câte o intrare `face_index_entries` (`opencv`, `yunet-2023mar+sface-2021dec`). Sesiunea are `status = DELETED` și `selfie_deleted_at` setat. `face_search_results` este gol după retragere. În `selfies-temp` nu mai există obiecte pentru sesiune.
 - Rămân de făcut: calibrarea pragului de producție pe un set autorizat mai mare (staging folosește 0.5, exemplul OpenCV folosește 0.363, iar schema env impune minimum 0.5) și teste automate pentru `scripts/face-embeddings.py`.
 
+## 2026-12-11 — Sinteză Notion și plan de implementare UI v1
+
+- Am citit prin Notion MCP pagina „FestivalLens AI – Project Management” după UUID, schema Development Board și rezultatul interogării pentru design, frontend și QA-09. Interogarea a returnat 30 de tichete și `has_more=false`. Am documentat produsul, responsabilitățile, roadmap-ul propus și pașii de transfer între două PC-uri în `docs/PROJECT_PLAN.md`.
+- Am verificat legăturile Figma `4:8`, `108:2` și `21:2`. Configurația VS Code include serverul Figma, iar `codex mcp list` a afișat numai Notion. Inițializarea MCP Figma a returnat HTTP `401` și a cerut OAuth, iar cele trei cereri de pagină au returnat HTTP `403`. Direcția vizuală din plan este provizorie. Verificarea frame-urilor și a token-urilor rămâne deschisă.
+- Am creat `docs/ui-v1/` cu etape de implementare legate de Notion, design, rute REST, decizii pentru sesiuni și upload semnat, scenarii Playwright live și instrucțiuni de pornire. ADR-015 consemnează propunerea unui frontend în aplicația Next.js existentă. QA-09 are acum legătură către planul de testare. Implementarea frontend și execuția Playwright sunt în așteptare.
+- Verificări efective pe `3bce796` cu modificările de documentație. Am validat 53 de linkuri și ancore Markdown în opt documente și am verificat 29 de rute cu 31 de metode HTTP în cod. `git diff --check` a ieșit cu cod 0. Prima lansare a `pnpm check` a eșuat deoarece `pnpm` nu era pe `PATH` pentru scripturile copil. Cu shim-ul temporar Corepack, `pnpm check` a trecut. Typecheck și ESLint au reușit, Prettier a raportat `All matched files use Prettier code style!`, iar Vitest a trecut 74/74 teste în 10 fișiere. Nu am rulat teste live sau Playwright în această etapă de planificare.
+
+## 2026-12-11 — Verificare acces Figma după conectarea MCP
+
+- `codex mcp list` afișează Figma activ cu OAuth, iar `whoami` confirmă contul conectat. Pe linkurile pentru `108:2` și `4:8` (Dev Mode), `create_session` a returnat `Figma could not access the requested file.` Cererea directă pentru `108:2` a returnat HTTP `403`. Am actualizat starea accesului în `docs/ui-v1/DESIGN.md`. Inspecția și revizuirea designului depind de accesul la fișier.
+
+## 2026-12-11 — Diagnostic Figma pentru fișierul public
+
+- Captura owner-ului confirmă `Anyone can view`. Endpointul public oEmbed returnează HTTP 200 cu titlul FestivalLens AI. Eroarea MCP anterioară nu demonstrează lipsa permisiunilor. Am corectat explicația în plan.
+- `get_design_context` pentru `4:8` a returnat același mesaj generic de acces. Thumbnailul public a fost descărcat și inspectat, dar randarea este neagră. Browserul Chromium headless a randat pentru embed o pagină CloudFront 403 Request blocked. Cauza erorii MCP rămâne neidentificată. `send_feedback` a returnat aceeași eroare de acces.
+- Am consemnat numai observațiile vizibile în captura de Share, unde se disting ecrane mobile cu roz, galben și fotografie. Inspecția completă a layoutului și a token-urilor rămâne blocată. Modificările sunt documentare.
+
+## 2026-12-11 — Plan UI v1 după exportul Figma
+
+- Am citit `docs/FestivalLens AI.pdf`. `pdfinfo` raportează o pagină `UI Screens`, creată în Figma, iar `pdftotext -raw` a extras etichetele și fluxurile. Ghostscript a randat planșa pentru inspecția vizuală. Am identificat 44 de mockupuri, inclusiv cele două variante ale fluxului Fan A, și am eșantionat culorile suprafețelor din randarea PDF. `pdffonts` raportează glyph-uri Type 3, deci planul cere un fișier Aureon licențiat sau fontul alternativ specificat.
+- Am înlocuit paleta provizorie cu direcția Street Pink, am ales varianta fan din stânga planșei ca referință principală și am mapat secvențele fan, artist, brand și organizator la rute și stări. Am verificat limitele contractelor pentru publicare, moderare, căutare privată, statistici și exporturi față de mockupuri.
+- Am specificat primul demo live cu QR, trei imagini sintetice (în zonă, în afara zonei și fără GPS), moderare în a doua sesiune și actualizarea statusului pentru fan. Planul Playwright folosește stack-ul local și pregătește capturi de referință. QA-09 are legătură către planul bazat pe PDF. Implementarea testelor rămâne în așteptare.
+- Verificări documentare. Scriptul a raportat `Validated 25 local links and anchors in 4 UI v1 documents.` Formatarea Prettier și `git diff --check` au trecut.
+
+## 2026-12-11 — Mandat pentru frontendul complet
+
+- Owner-ul a clarificat că documentul destinat agentului AI trebuie să acopere întregul backend implementat. Am actualizat mandatul și criteriul de finalizare în `docs/ui-v1/README.md`. Demonstrația QR–upload–moderare este prima etapă de livrare.
+- Am detaliat în `SCREENS.md` aplicația publică, sesiunea de guest, conturile, invitațiile, administrarea platformei, organizarea festivalurilor, portalul artistului, operațiunile brandurilor, provocările, recompensele, raportarea și descoperirea privată. Am păstrat direcția Street Pink și am specificat interfețe pentru funcționalitățile fără mockup în PDF.
+- Am adăugat `COVERAGE.md` și am extins `DELIVERY.md` cu scenarii E2E, contract și operaționale. Verificarea automată raportează `Exact match: 91 route paths and 111 HTTP methods. All coverage references resolve to the 19 acceptance case IDs.` Am inclus comportamentele async ale worker-elor și rolurile care le observă în UI.
+- Verificarea linkurilor a raportat `Validated 38 local Markdown links and anchors in 6 UI v1 documents.` Prima expresie de verificare a tabelului nu accepta spațierea introdusă de Prettier, iar verificarea cu celule normalizate a reușit. Prettier și `git diff --check` au trecut. QA-09 trimite la planul integral și rămâne în așteptarea implementării și a rezultatelor live.
+
+## 2026-12-11 — Specificație vizuală pentru agentul de implementare
+
+- Am adăugat `docs/ui-v1/COMPONENTS.md` și l-am făcut parte din mandatul principal. Specificația fixează compozițiile inspirate din PDF, paleta, tipografia, dimensiunile de lucru, layouturile responsive, componentele reutilizabile și stările lor. Dimensiunile și regulile responsive sunt decizii pentru implementare. Culorile și compozițiile de referință vin din export.
+- Am documentat ce vede utilizatorul la intrarea în fiecare tip de ecran și criteriile de verificare vizuală pe mobil și desktop. Verificarea a raportat `Validated 43 local links and anchors in 7 UI v1 documents.` Prettier și `git diff --check` au trecut.
+
+## 2026-12-11 — Implementare frontend Street Pink și pregătire GitHub
+
+- Owner-ul a cerut executarea planului UI v1 și a autorizat explicit publicarea pe `main`, cu documentația actualizată. Am implementat frontendul Next.js în aceeași aplicație, pe contractele REST existente. Am folosit paleta Street Pink și fotografia de scenă din referința PDF. Interfețele includ intrarea la festival, conturi, vizitatori, încărcare foto, moderare, artist, brand, provocări, recompense, exporturi și administrarea festivalului. Am adăugat previzualizarea GeoJSON și editorul de reguli cu câmpuri pentru tipurile implementate.
+- Auth folosește sesiune per filă și o singură reînnoire concurentă prin endpointul existent. Am corectat crearea unei a doua sesiuni guest la finalizarea unui upload când același flux păstra o referință veche. Frontendul local și linkurile QR folosesc portul 3000. Redirectul local de recuperare a parolei este inclus în configurația Supabase.
+- Testul cu trei fotografii a găsit o problemă la mockul comun de validare: numele derivatului `preview.webp` declanșa fals marcajul `review`. Am delimitat marcajele și am adăugat test de regresie. Nu am activat un provider plătit sau biometrie reală.
+- Rezultate locale. Vitest a trecut 75/75 teste unitare după regresie, 50/50 teste de integrare și pgTAP 105/105. `pnpm db:lint` a raportat `No schema errors found`. Buildul Next.js a trecut, cu avertismentul pentru `package-lock.json` din directorul părinte și mesajele de colectare `Couldn't load fs` / `Couldn't load zlib`. Am inspectat în Chromium randarea Street Pink la 390 și 1440 de pixeli.
+- Am adăugat Playwright pentru stack-ul local și workflow-ul GitHub pentru verificări pe `main` și pull requests. QA-09 rămâne `IN_PROGRESS` pentru matricea completă, inclusiv recuperare cu e-mail capturat, profilul sintetic separat de căutare, acoperire cross-browser și al doilea PC. Fișierele de mediu locale și artefactele Playwright sunt ignorate.
+
+## 2026-12-12 — Verificarea buildului optimizat și publicare autorizată
+
+- Buildul optimizat a expus o cursă la restaurarea sesiunii. Cache-ul public putea fi șters în timp ce festivalul se încărca. Am păstrat datele publice și am limitat eliminarea la interogările contului anterior.
+- `pnpm build` a trecut. `FESTIVALLENS_E2E_PRODUCTION_BUILD=1 pnpm test:e2e` a raportat `5 passed (33.4s)` pe `next start`, Supabase local și Inngest real. Scenariile acoperă intrarea mobilă, sesiunea organizatorului, trei fotografii cu decizii diferite, moderare, acces artist și publicare, creare festival ca administrator, invitație brand, creare și publicare provocare, alocare și revendicare unică, plus export CSV.
+- Documentația planului și instrucțiunile de pornire sunt incluse în commitul de publicare. Matricea integrală QA-09 rămâne deschisă pentru scenariile fără dovezi browser, inclusiv recuperare cu e-mail capturat, profilul sintetic separat de căutare, WebKit/Firefox și verificarea pe al doilea PC.
+- Primul push a fost refuzat ca non-fast-forward. Am preluat `8cceb9d` din `origin/main`, am integrat istoricul Postman și OpenCV și am păstrat scripturile ambelor suite. Am separat rezultatul QA-09 pentru backend pe staging, raportat în istoricul remote, de matricea UI-07 pentru browser.
+- După integrarea `origin/main`, instalarea cu lockfile înghețat, typecheck, ESLint, Prettier, 75/75 teste unitare și buildul au trecut. Rularea Playwright pe buildul integrat cu `next start` a raportat `5 passed (35.1s)`.
+
+## 2026-12-12 — Redesign Street Pink
+
+- Linkul direct Figma a returnat HTTP `403` din mediul de lucru. Am folosit planșa originală din `docs/FestivalLens AI.pdf`, inclusiv decupajul, fotografiile și paleta Street Pink. Am ales Barlow Condensed 900 și Space Grotesk, găzduite local cu suport pentru diacritice.
+- Am refăcut intrarea în festival, ecranul festivalului, autentificarea, galeriile și fluxurile pentru provocări și recompense. Încărcarea foto include acum drag and drop, previzualizări locale și progres măsurat. Spațiile pentru organizator și brand folosesc navigare responsive, indicatori și date reale din API. Am actualizat specificația din `docs/ui-v1/DESIGN.md`.
+- În Chromium am verificat homepage-ul la 320, 390, 720, 768, 1024 și 1440 px, plus spațiul organizatorului la 390 și 1440 px. Capturile inițiale au evidențiat suprapunerea imaginilor pe textul unor carduri de mobil și overflow la 768 px. Verificarea după corecții nu a mai detectat suprapuneri sau overflow.
+- Prima rulare E2E a raportat `4 passed, 1 failed` când redirecționarea pentru participarea la provocare a depășit cele 5 secunde în timpul buildului paralel. Logul a confirmat răspunsul `202` pentru finalizarea participării și alocarea recompensei. Rularea izolată pe serverul local a raportat `5 passed (48.4s)`.
+- Verificarea interactivă a confirmat focusul pe selectorul de fișiere, previzualizarea `blob:`, selecția prin drag and drop, progresul și blocarea încărcării până la acceptarea condițiilor. `pnpm check` a trecut, inclusiv `75 passed (75)` la testele unitare. Serverul local a răspuns `200` la `/api/v1/ready`.
+- `pnpm build` a încheiat cu codul `0`. Next.js a afișat avertismentul cunoscut despre `package-lock.json` din directorul părinte și mesajele `Couldn't load fs` / `Couldn't load zlib` în etapa de colectare.
+
 ## 2026-12-12 — Prompt complet al proiectului
 
 - La cererea owner-ului am creat `PROJECT_PROMPT.txt` în rădăcina repo-ului, în engleză, conform convenției pentru documentație. E un prompt detaliat pentru un agent sau un developer nou și cuprinde:

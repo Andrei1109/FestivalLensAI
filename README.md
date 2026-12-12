@@ -1,8 +1,8 @@
-# FestivalLens AI — Backend
+# FestivalLens AI
 
-Backend for FestivalLens AI, a multi-tenant festival photo platform. Fans upload festival photos (validated by metadata, location, time and AI). Fans find their own photos, artists access photos of their performances, and organizers configure and monitor festivals.
+FestivalLens AI is a multi-tenant festival photo platform. Fans upload festival photos (validated by metadata, location, time and AI). Fans find their own photos, artists access photos of their performances, and organizers configure and monitor festivals.
 
-This repository contains the **backend only**.
+The Next.js app serves the Street Pink web UI and the versioned API from one origin.
 
 > **Provenance:** this repository starts from an import of pre-existing FestivalLens backend work
 > (first commit, "Import FestivalLens backend (pre-existing work)"). Every later commit is new work
@@ -10,7 +10,7 @@ This repository contains the **backend only**.
 
 ## Stack
 
-Next.js 16 route handlers · TypeScript 6 (strict) · Supabase (Postgres 17 + PostGIS, Auth, Storage) · Inngest · Zod · pino · Vitest · pnpm
+Next.js 16 App Router · TypeScript 6 (strict) · Supabase (Postgres 17 + PostGIS, Auth, Storage) · Inngest · Zod · pino · Vitest · pnpm
 
 ## Quick start
 
@@ -24,11 +24,15 @@ pnpm dev
 curl http://localhost:3000/api/v1/health
 ```
 
+Open [the local app](http://localhost:3000) or [Festival A](http://localhost:3000/f/festival-a) from the local seed. In a separate terminal, start `pnpm jobs:dev` for photo and challenge processing. The app uses the seeded synthetic accounts documented in [the seed fixture](tests/fixtures/seed-ids.ts).
+
+Run `pnpm exec playwright install chromium` once and `pnpm test:e2e` against the local Supabase and Inngest stack. The [UI v1 plan](docs/ui-v1/README.md) tracks the complete frontend acceptance matrix.
+
 ## Scripts
 
 | Script                                               | Purpose                                   |
 | ---------------------------------------------------- | ----------------------------------------- |
-| `pnpm dev` / `pnpm build` / `pnpm start`             | Run / build the API                       |
+| `pnpm dev` / `pnpm build` / `pnpm start`             | Run / build the web application and API   |
 | `pnpm typecheck` · `pnpm lint` · `pnpm format:check` | Static checks                             |
 | `pnpm test` · `pnpm test:integration`                | Unit · integration (needs local Supabase) |
 | `pnpm db:start` · `db:stop` · `db:reset`             | Local database lifecycle                  |
@@ -42,6 +46,8 @@ curl http://localhost:3000/api/v1/health
 | Doc                                                                                     | Content                                  |
 | --------------------------------------------------------------------------------------- | ---------------------------------------- |
 | [AGENTS.md](AGENTS.md)                                                                  | Rules for contributors and coding agents |
+| [docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md)                                            | Project roadmap and two-computer handoff |
+| [docs/ui-v1/README.md](docs/ui-v1/README.md)                                            | UI v1 implementation and E2E plan        |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)                                            | Modules, ownership, dependency rules     |
 | [docs/BACKEND_TASKS.md](docs/BACKEND_TASKS.md)                                          | Task status (source of truth)            |
 | [docs/DATABASE.md](docs/DATABASE.md)                                                    | Schema, conventions, ER diagram          |
