@@ -1,0 +1,668 @@
+================================================================================
+FESTIVALLENS AI — FULL PROJECT PROMPT (state as of 2026-12-12)
+================================================================================
+
+Use this prompt to give a coding agent or a new developer the complete context of
+the FestivalLens AI backend: what it is, how it is built, what exists, how it was
+tested, and what remains. It describes the repository as committed on `main`
+(last commit 8cceb9d). It contains no secrets: keys live only in the git-ignored
+.env.local / .env.staging files.
+
+--------------------------------------------------------------------------------
+0. YOUR ROLE AND HOW TO WORK
+--------------------------------------------------------------------------------
+
+You are a senior backend engineer continuing the FestivalLens AI backend.
+
+Before writing code, read in this order:
+  1. AGENTS.md (binding rules for agents)
+  2. docs/BACKEND_TASKS.md (Developer 1 task status)
+  3. docs/DEVELOPER_2_TASKS.md (Developer 2 task status)
+  4. docs/WORKLOG.md (chronological log, written in Romanian, with real command output)
+  5. docs/ARCHITECTURE.md, docs/DECISIONS.md (ADR-001..014), docs/API_CONTRACTS.md
+
+Working rules (non-negotiable):
+  - Backend only. No pages, React components or UI.
+  - Log every meaningful action, decision and test result, with real output, in
+    docs/WORKLOG.md, in Romanian. Keep docs/BACKEND_TASKS.md and
+    docs/DEVELOPER_2_TASKS.md in sync with reality. A task is DONE only when its
+    acceptance criteria are met and its tests pass.
+  - Other documentation is written in English.
+  - Ask the owner when a product or architecture decision is unclear. Record
+    decisions as ADRs in docs/DECISIONS.md.
+  - Never invent credentials, test results, provider capabilities, prices or
+    performance numbers. If something was not run, say so.
+  - Never print or commit secrets. Never commit .env files, test images, run logs,
+    Python venvs or model files.
+  - Ask before: every git push, every migration applied to the cloud staging
+    project, any destructive DB operation on a shared environment, any production
+    deploy, enabling paid services, processing real biometric data.
+  - Never edit an applied migration; create a new one (pnpm db:migration:new <name>).
+  - Synthetic or AI-generated test data only. Real faces never enter the repo.
+  - Do not run `git init`. The owner manages the repository
+    (GitHub: Andrei1109/FestivalLens, branch main).
+  - Next.js 16 has breaking changes versus older versions: read the relevant guide
+    in node_modules/next/dist/docs/ before writing Next code.
+
+--------------------------------------------------------------------------------
+1. PRODUCT
+--------------------------------------------------------------------------------
+
+FestivalLens AI is a multi-tenant platform for music festivals.
+
+  - Fans (accounts or anonymous guest sessions) upload photos taken at a festival.
+    Every photo is validated automatically: file, duplicates, EXIF GPS inside the
+    festival zone, capture time inside the festival window, AI moderation and AI
+    content check. Organizers moderate the result.
+  - Approved photos are matched to artists by stage location and performance
+    time. Artists see, favorite, publish and download photos of their own
+    performances.
+  - Fans can find photos of themselves with a selfie (private, consent-based
+    face search, limited to photos an organizer has made discoverable to them).
+  - Brands (sponsors) run photo challenges at festivals ("take a photo at our
+    booth holding our product"). Submissions are validated by deterministic
+    rules (zone, time window) plus AI vision (logo, product, scene, people).
+    Winners receive reward codes that the brand redeems at its booth.
+  - Organizers and brands get statistics, activity feeds and CSV/ZIP exports.
+
+Explicitly excluded: Lost & Found, payments, native apps, microservices,
+Kubernetes.
+
+Ownership: originally split between Developer 1 (core platform, auth, festivals,
+geography, photos, face recognition, artists, organizer analytics) and
+Developer 2 (AI vision engine, brands, challenges, rewards, brand analytics).
+Both scopes were implemented in this single repository. Modules integrate only
+through src/shared/contracts.
+
+--------------------------------------------------------------------------------
+2. OWNER DECISIONS (already taken; do not re-open them)
+--------------------------------------------------------------------------------
+
+  - Background jobs: Inngest (ADR-001).
+  - Festivals are created only from the database or by a platform super admin,
+    together with their first organizer. The profiles.is_platform_admin flag is
+    set only in the database, never through the API (ADR-002).
+  - Permissions are per festival (festival_memberships).
+  - Single repository, modular monolith shared by both developers (ADR-004).
+  - pnpm; English docs; WORKLOG in Romanian.
+  - AI vision provider: OpenAI. The final decision is deterministic code, not
+    the model (ADR-013).
+  - Gallery visible to organizers and artists only. Fans see their own photos
+    and their face-search results (ADR-009).
+  - Rate limiting in Postgres, no extra vendor (ADR-008).
+  - End-to-end testing target: local API + Supabase cloud staging, driven by
+    Postman/newman, with real AI checks on photos.
+  - Other ADRs: TypeScript 6.0.x (ADR-003), RFC 9457 errors (ADR-005), no ORM
+    (ADR-006), consolidated photo model (ADR-007), reward inventory on the reward
+    row (ADR-010), reward codes derived and never stored (ADR-011), organizers
+    review uncertain submissions (ADR-012, an assumption to confirm with the
+    owner), pilot automatic challenges and discovery audience (ADR-014).
+
+--------------------------------------------------------------------------------
+3. STACK
+--------------------------------------------------------------------------------
+
+  - Next.js 16.5.1 (App Router route handlers only, no UI), React 19.3 (runtime
+    dependency of Next only)
+  - TypeScript 6.0.3 strict; ESLint 10 (typescript-eslint strictTypeChecked);
+    Prettier 3.10
+  - Supabase: Postgres 17 + PostGIS + pgcrypto + pgvector, Auth, Storage, RLS;
+    Supabase CLI 3.6
+  - Inngest 4.27 (inngest-cli 1.53 dev server for local runs)
+  - Zod 4.6, pino 10, sharp 0.35, exifr 7.1, qrcode 1.5, fflate 0.8 (ZIP),
+    openai SDK 7.72
+  - Vitest 5.1 (projects: unit, integration); pgTAP for database tests
+  - Python 3.12 + opencv-python-headless 5.1.0.95 + numpy 2.5.5 for face
+    embeddings (scripts/face-requirements.txt), run as a child process
+  - tsx for scripts; newman 6 (through pnpm dlx) for the Postman run
+
+--------------------------------------------------------------------------------
+4. REPOSITORY LAYOUT
+--------------------------------------------------------------------------------
+
+src/app/api/v1/...           Route handlers (thin). 90 route files.
+src/app/api/inngest          Inngest serve endpoint (internal, signed).
+src/modules/<module>/        Business logic, one folder per module, each with a README:
+  auth, festivals, geography, photos, artists, organizer, analytics,
+  ai-vision, brands, challenges, rewards, brand-analytics, face-recognition
+src/shared/                  config (Zod env), contracts (+ testing doubles),
+                             database (generated types, error mapping), errors
+                             (AppError), http (withHandler, request helpers,
+                             pagination), logging (pino), security, audit, time
+src/infrastructure/          services.ts (composition root), jobs (Inngest
+                             registry), storage (Supabase Storage), supabase
+                             (userDb / serviceDb clients)
+supabase/migrations/         16 SQL migrations (see section 6)
+supabase/tests/database/     pgTAP: 001_core_rls, 002_geo_stages_performances,
+                             003_photos_privacy, 004_brands_challenges,
+                             005_face_discovery, 006_pilot_safety
+supabase/seed.sql            Synthetic local seed (contains a known test
+                             password: never push it to the cloud)
+tests/unit/                  ai-vision, challenges, photos, shared
+tests/integration/           auth-api, festivals-api, photo-pipeline,
+                             gallery-artists, brands-challenges, face-search,
+                             supabase-auth-rls (+ helpers)
+tests/fixtures/              exif-builder (synthetic JPEG + EXIF injection);
+                             tests/fixtures/private/ is git-ignored
+scripts/                     dev-staging.mjs, postman-collection.ts,
+                             postman-images.ts, postman-run.mjs,
+                             face-embeddings.py, face-requirements.txt
+postman/                     FestivalLens.postman_collection.json,
+                             FestivalLens.local.postman_environment.json,
+                             README.md. Git-ignored subfolders: images/,
+                             runs/, source/
+docs/                        ARCHITECTURE, DATABASE, DECISIONS, API_CONTRACTS,
+                             openapi.yaml, INTEGRATION_CONTRACTS, SECURITY,
+                             DEPLOYMENT, AI_PROVIDER_EVALUATION, AI_VISION_ENGINE,
+                             AI_VISION_EVALUATION, CHALLENGE_ENGINE,
+                             REWARD_ENGINE, BACKEND_TASKS, DEVELOPER_2_TASKS,
+                             WORKLOG
+Git-ignored local folders:   .venv-face/ (Python venv), models/face/ (ONNX models)
+
+--------------------------------------------------------------------------------
+5. ARCHITECTURE AND CONVENTIONS
+--------------------------------------------------------------------------------
+
+Route handlers are thin:
+  withHandler(...) → validate with Zod (readJson, readQuery, uuidParam,
+  idempotencyKey) → authorize (guards) → call a module service → json(...).
+
+Errors:
+  - Throw AppError through the errors.* helpers. Never return raw errors.
+  - Responses are RFC 9457 problem+json with a stable `code`, `requestId` and
+    `instance`. Validation errors list `errors[{path, message}]`.
+  - Inaccessible festival resources return 404 (no existence leaks). Members
+    without permission get 403.
+  - Domain codes include CHALLENGE_NOT_ACTIVE, CHALLENGE_NOT_READY,
+    PARTICIPATION_LIMIT_REACHED, REWARD_ALREADY_RECEIVED,
+    ELIGIBILITY_DECLARATION_REQUIRED, INVALID_REWARD_CODE (404),
+    REWARD_ALREADY_REDEEMED (409), REWARD_CODE_EXPIRED (410) and
+    REWARD_CODE_REVOKED.
+
+Database access:
+  - userDb(token) for paths that must go through RLS as the caller.
+  - serviceDb() only for trusted server paths (jobs, cross-tenant reads that
+    were authorized in code).
+  - No ORM. Atomic business operations are SQL functions (RPC) in the public
+    schema; helpers live in the private schema.
+  - Every new table, in the same migration: enable RLS, revoke defaults, grant
+    the minimum, add policies AND add pgTAP tests.
+  - After migrations: pnpm db:types regenerates
+    src/shared/database/database.types.ts.
+
+Composition root (src/infrastructure/services.ts): storage(), jobs(),
+imageValidation() (mock or OpenAI), metadata() (SharpExifMetadataService),
+geo() (PostgisGeoValidationService). Tests swap them with overrideServices().
+
+Contracts (src/shared/contracts): identity, storage, metadata, geo,
+image-validation (v2.1.0, with `subject`), jobs, with in-memory doubles under
+testing/. A contract change bumps its version constant and is logged in
+docs/INTEGRATION_CONTRACTS.md.
+
+Other conventions:
+  - Async work returns 202. Mutations that can be repeated accept an
+    Idempotency-Key header.
+  - Pagination uses opaque cursors.
+  - No `any`, no console (use logger / ctx.log).
+  - Never log tokens, signed URLs, selfies, embeddings or emails.
+  - New endpoint ⇒ update docs/openapi.yaml and docs/API_CONTRACTS.md first.
+
+Environment validation (src/shared/config/env.ts) fails at startup on bad
+config. Production refuses mock providers and Inngest dev mode.
+
+--------------------------------------------------------------------------------
+6. DATABASE (supabase/migrations, applied in order)
+--------------------------------------------------------------------------------
+
+  20261210120000_core_extensions           PostGIS, pgcrypto in `extensions`
+  20261210120100_core_identity_festivals   profiles (is_platform_admin),
+                                           festivals, festival_memberships,
+                                           admin_create_festival(), RLS helpers
+                                           (private.is_platform_admin etc.)
+  20261210130000_platform_auth_storage     guest sessions, invitations, rate
+                                           limits, audit_logs, storage buckets
+  20261210130100_festival_geo_stages_artists  zones (PostGIS), stages, artists,
+                                           performances, schedule conflicts
+  20261210130200_photos_faces_artist_media photos (separate processing /
+                                           moderation / face-index states),
+                                           checks, favorites, publications
+  20261210140000_brands_challenges         brands, brand members, zones, assets,
+                                           challenges, challenge versions
+  20261210140100_submissions_rewards_ai_exports  submissions, rewards,
+                                           allocations, ai_usage_logs,
+                                           ai_budget_status, exports
+  20261210140200_challenge_templates_data  challenge templates
+  20261210140636_artist_photo_matching     stage/time artist matching
+  20261210141518_organizer_statistics      organizer stats and activity
+  20261210142643_challenge_management      create_challenge, update_challenge,
+                                           set_challenge_rules (versioning),
+                                           private.require_brand_manager,
+                                           private.link_challenge_version
+  20261210143739_brand_analytics           brand_challenge_stats,
+                                           challenge_daily_stats (≤93 days)
+  20261211120000_automatic_photo_discovery pgvector, face_index_entries,
+                                           face_search_sessions / results,
+                                           consent_records, discovery eligibility
+  20261211130000_pilot_discovery_safety    withdrawal, audience grants
+  20261211131000_discovery_cleanup_and_versions  durable cleanup queue,
+                                           model-version reindexing
+  20261211132000_atomic_vision_budget      atomic Vision budget reservations
+
+Private storage buckets: festival-photos-original, festival-photos-derived,
+selfies-temp, artist-assets, challenge-submissions, brand-assets, exports.
+Paths are server-generated and festival-scoped, for example
+festivals/{fid}/challenges/{cid}/submissions/{sid}/{original|preview.webp|thumbnail.webp}
+and brands/{brandId}/assets/{assetId}. Access is only through short-lived
+signed URLs.
+
+--------------------------------------------------------------------------------
+7. MODULES IN DETAIL
+--------------------------------------------------------------------------------
+
+7.1 Auth
+  - Register, login, refresh, logout, me, password reset and update, all through
+    Supabase Auth (no custom hashing).
+  - Guest sessions: festival-scoped, 256-bit random token + HMAC with
+    GUEST_SESSION_SECRET; only a SHA-256 hash is stored. Sent in the
+    X-Guest-Session header.
+  - Invitations (festival and brand): hashed tokens, expiry, accept, revoke.
+  - Guards: requireFestivalParticipant, festival permissions map, organizer
+    access, artist performance access.
+
+7.2 Festivals and geography
+  - Lifecycle DRAFT → PUBLISHED → ACTIVE → ENDED → ARCHIVED, IANA timezone,
+    optional upload window, no hard delete.
+  - Zones are PostGIS Polygon/MultiPolygon with GeoJSON in and out (lon,lat),
+    WGS84, validated, GiST indexed. Kinds include the festival boundary, stage
+    zones and brand booth zones.
+  - Stages, artists and performances (start < end, inside the festival window,
+    stage conflicts detected).
+  - Public festival page by slug (whitelisted fields) and SVG QR codes pointing
+    to PUBLIC_FRONTEND_URL.
+
+7.3 Photos (guest or user uploads)
+  - The upload session declares the files; the API returns signed direct-upload
+    URLs. Completion verifies the objects and enqueues `photo.process`.
+  - The pipeline is durable, idempotent and retried:
+      1. FILE check (magic bytes, JPEG/PNG/WebP, size and pixel limits)
+      2. DUPLICATE (SHA-256 per festival)
+      3. EXIF (GPS, capture time + offset, orientation)
+      4. LOCATION (inside the festival zone; PHOTO_MISSING_GPS_POLICY)
+      5. TIMESTAMP (VALID / OUTSIDE_FESTIVAL_WINDOW / MISSING / AMBIGUOUS /
+         INVALID, with PHOTO_TIME_TOLERANCE_MINUTES)
+      6. AI_MODERATION and AI_CONTENT through ImageValidationService
+         (FESTIVAL_PHOTO_VISION_ENABLED can turn the Vision part off)
+      7. EXIF-free WebP derivatives (preview, thumbnail)
+      8. Decision: APPROVED, REJECTED with stable reason codes, or
+         MANUAL_REVIEW. AI is skipped when a hard check already failed.
+  - Organizers have a moderation queue with approve, reject and hide, recorded
+    with actor and reason. Gallery and downloads use signed URLs.
+
+7.4 Artists
+  - Approved photos are matched to performances by stage zone and capture time
+    (ARTIST_MATCH_TOLERANCE_MINUTES).
+  - Artist portal: my performances, photos of a performance, favorites, publish
+    or unpublish (explicit, revocable, audited) and download.
+
+7.5 Organizer analytics
+  Overview counts, daily photo stats (bounded ranges), paginated activity feed,
+  festival challenge list and the submission review queue.
+
+7.6 AI vision (src/modules/ai-vision)
+  - OpenAIImageValidationService:
+      budget check → sharp re-encode (EXIF stripped, AI_MAX_IMAGE_EDGE_PX) to a
+      data URL → moderation (omni-moderation-latest; a flag rejects with
+      UNSAFE_CONTENT) → Responses API with a strict JSON schema
+      (store: false; detail low for festival photos, auto for challenges;
+      up to 3 reference images such as brand logos; SDK retries off).
+  - prompt.ts: SYSTEM_PROMPT with prompt-injection defences. Rules are passed
+    as data (whitelisted fields, control characters stripped, descriptions ≤400
+    characters, ≤10 rules). The model also reports screenshot_or_edited.
+  - decision.ts is deterministic:
+      * a pass counts only at confidence ≥ 0.6, a fail only at ≥ 0.7, anything
+        weaker is uncertain;
+      * a required fail → REJECTED;
+      * a required uncertain or a screenshot/edit suspicion → MANUAL_REVIEW.
+  - Error mapping:
+      timeout → timeout (retryable); 429 → rate_limited (retryable);
+      connection or 5xx → unavailable (retryable); 400 → invalid_input;
+      401/403 → internal.
+  - Every call is logged in ai_usage_logs (operation, model, units, estimated
+    cost, status). Budgets are reserved atomically before paid inference and
+    fail closed (BUDGET_EXCEEDED).
+  - Model in use: gpt-4.1-mini (OPENAI_VISION_MODEL). Cost estimation uses
+    AI_PRICE_INPUT_PER_MTOK / AI_PRICE_OUTPUT_PER_MTOK. These are 0 in staging,
+    so estimated_cost is 0 until the owner fills in the real prices.
+
+7.7 Brands
+  - An organizer creates a brand for a festival and sets its status and its
+    booth zones. Brand members (owner/manager/...) join by invitation; the last
+    owner cannot be removed (409).
+  - Assets (logos, products): signed upload, then complete → READY or REJECTED
+    after file validation. An asset used by an open challenge cannot be deleted.
+
+7.8 Challenges (rule engine; docs/CHALLENGE_ENGINE.md)
+  - Rule schema v1 types: required_zone, capture_time_window, required_product,
+    required_logo, brand_booth, minimum_people, visual_context,
+    festival_context, product_held.
+  - Templates, immutable rule versions (changing rules after publish creates
+    version N+1), lifecycle via the status endpoint, reward configuration and a
+    public listing.
+  - A cron tick every 5 minutes runs challenge_schedule_tick and
+    expire_reward_allocations.
+  - product_held (ADR-014) requires zone, capture-window and a matching product
+    rule with a READY reference asset. Its decisions are automatic (an uncertain
+    result asks for a retake with RETAKE_PHOTO) and cannot be overridden by
+    review.
+
+7.9 Submissions
+  - Idempotent create (create_challenge_submission RPC; eligibility
+    declaration, participation limits) → signed upload → complete → job
+    `challenge.process_submission`, which runs:
+      file → duplicate (claimed atomically) → metadata → derivatives →
+      deterministic zone/time rules → AI rules (skipped after a hard failure,
+      to save cost) → decision (a risk flag forces MANUAL_REVIEW) → reward
+      allocation.
+  - Organizer review of MANUAL_REVIEW submissions.
+  - Sponsor photo gallery for brands, with the fan able to revoke sponsor
+    access.
+
+7.10 Rewards (docs/REWARD_ENGINE.md)
+  - Transactional stock allocation.
+  - Code = Crockford base32 of HMAC(REWARD_CODE_SECRET, "code:"+allocationId),
+    first 16 characters, shown as XXXX-XXXX-XXXX-XXXX. Only
+    code_hash = HMAC(secret, "hash:"+normalized) is stored.
+  - The brand redeems the code at its booth; per-user and failure rate limits
+    apply. Redeeming twice → 409 REWARD_ALREADY_REDEEMED. Expired codes → 410.
+
+7.11 Brand analytics and exports
+  - Brand overview (totals, per challenge, approval and redemption rates) and
+    daily challenge series.
+  - Exports (job `brand.export`): formula-safe CSV (every cell quoted; values
+    starting with = + - @ TAB CR get a ' prefix) or a ZIP of up to 500 previews,
+    downloaded through a signed URL.
+
+7.12 Face recognition (private discovery pilot)
+  - Provider: OpenCV YuNet (detection) + SFace (128-d embeddings), run through
+    scripts/face-embeddings.py as a child process. FACE_PROVIDER=mock gives
+    deterministic synthetic vectors for tests; production refuses mock when the
+    feature is enabled.
+  - Detection runs twice, at the input size (small faces in crowds) and on a
+    640 px copy (large faces), with duplicates merged by IoU. YuNet scored
+    close-up selfies below the 0.9 threshold at full size; this was fixed in
+    commit 8cceb9d. Faces smaller than 40 px give no vector.
+  - Organizer discovery:
+      PUT /organizer/festivals/{fid}/photos/{pid}/discovery with
+      { eligible, rightsConfirmed: true, audience: ["user:<uuid>" |
+      "guest:<uuid>"] } (≤100 viewers). Only approved, fully processed photos
+      qualify. Eligible photos are indexed (job `photo.faces.index`, stored in
+      pgvector).
+  - Fan search:
+      1. POST face-searches with consent and an Idempotency-Key → signed
+         selfie upload.
+      2. GET status shows pendingPhotos; wait until it is 0 before uploading.
+      3. Upload the selfie, which must contain exactly one face
+         (otherwise FAILED / INVALID_SELFIE).
+      4. complete → job `face_search.process`, which matches by cosine
+         similarity ≥ FACE_MATCH_THRESHOLD.
+      5. The selfie is deleted right away. Results are returned only for
+         photos whose audience includes the caller.
+      6. DELETE withdraws consent: results are invalidated and later calls
+         return 404.
+  - Cleanup survives account or session deletion (private durable queue).
+    face-maintenance cron retries failed indexes and reindexes after model
+    changes.
+  - Threshold:
+      * The code default is 0.9, and the env schema minimum is 0.5.
+      * On synthetic faces, the same person scored 0.829 and other people
+        0.174–0.217, so 0.9 misses true matches.
+      * Staging uses 0.5. OpenCV's sample uses 0.363 for SFace cosine.
+      * The production value needs calibration on an authorized dataset.
+  - Production biometric processing stays disabled until legal approval / DPIA.
+
+--------------------------------------------------------------------------------
+8. API CATALOGUE (all under /api/v1; methods per path)
+--------------------------------------------------------------------------------
+
+Platform
+  GET  /health · GET /ready
+Auth
+  POST /auth/register · /auth/login · /auth/refresh · /auth/logout
+  GET  /auth/me
+  POST /auth/password/reset · /auth/password/update
+  POST /invitations/accept
+Festivals (organizer / platform admin)
+  GET,POST   /festivals
+  GET,PATCH  /festivals/{festivalId}
+  POST       /festivals/{festivalId}/publish · /status · /archive
+  GET        /festivals/{festivalId}/qr
+  GET,POST   /festivals/{festivalId}/zones;  PATCH,DELETE .../zones/{zoneId}
+  GET,POST   /festivals/{festivalId}/stages; PATCH .../stages/{stageId}
+  GET,POST   /festivals/{festivalId}/artists; PATCH .../artists/{artistId}
+  GET,POST   /festivals/{festivalId}/performances; PATCH .../performances/{performanceId}
+  GET,POST   /festivals/{festivalId}/invitations; DELETE .../invitations/{invitationId}
+  GET        /festivals/{festivalId}/members; DELETE .../members/{memberId}
+  GET,POST   /festivals/{festivalId}/brands
+  PUT        /festivals/{festivalId}/brands/{brandId}/status
+  GET,PUT    /festivals/{festivalId}/brands/{brandId}/zones
+  GET        /festivals/{festivalId}/challenges
+Public
+  GET /public/festivals/{slug} · /public/festivals/{slug}/challenges
+  GET /challenge-templates
+Photos (guest or user)
+  POST       /festivals/{festivalId}/guest-sessions; DELETE .../guest-sessions/{sessionId}
+  POST       /festivals/{festivalId}/photos/uploads
+  POST       /festivals/{festivalId}/photos/uploads/{uploadId}/complete
+  GET        /festivals/{festivalId}/photos/{photoId}/status
+  GET        /festivals/{festivalId}/photos/mine
+  GET        /festivals/{festivalId}/gallery
+  POST       /festivals/{festivalId}/photos/{photoId}/download
+Face search
+  POST       /festivals/{festivalId}/face-searches
+  GET,DELETE /festivals/{festivalId}/face-searches/{searchId}
+  POST       /festivals/{festivalId}/face-searches/{searchId}/complete
+  GET        /festivals/{festivalId}/face-searches/{searchId}/results
+Organizer
+  GET  /organizer/festivals/{festivalId}/moderation · /photos · /activity
+  GET  /organizer/festivals/{festivalId}/stats/overview · /stats/photos
+  POST /organizer/festivals/{festivalId}/photos/{photoId}/approve · /reject · /hide
+  PUT  /organizer/festivals/{festivalId}/photos/{photoId}/discovery
+  GET  /organizer/festivals/{festivalId}/submissions
+  POST /organizer/festivals/{festivalId}/submissions/{submissionId}/review
+Artists
+  GET         /artists/me/performances · /artists/me/performances/{performanceId}/photos
+  GET         /artists/me/favorites; POST,DELETE /artists/me/favorites/{photoId}
+  POST,DELETE /artists/me/photos/{photoId}/publish
+  POST        /artists/me/photos/{photoId}/download
+Brands
+  GET        /brands/me
+  GET,PATCH  /brands/{brandId}
+  GET        /brands/{brandId}/members; DELETE .../members/{memberId}
+  POST       /brands/{brandId}/invitations
+  GET,POST   /brands/{brandId}/assets; DELETE .../assets/{assetId}
+  POST       /brands/{brandId}/assets/{assetId}/complete
+  GET,POST   /brands/{brandId}/challenges
+  GET        /brands/{brandId}/analytics
+  GET,POST   /brands/{brandId}/exports; GET .../exports/{exportId}
+  POST       /brands/{brandId}/rewards/redeem
+Challenges
+  GET,PATCH  /challenges/{challengeId}
+  PUT        /challenges/{challengeId}/rules · /reward
+  POST       /challenges/{challengeId}/status
+  POST       /challenges/{challengeId}/submissions
+  GET        /challenges/{challengeId}/allocations · /sponsor-photos · /stats/daily
+Fans
+  GET    /me/submissions · /me/rewards
+  GET    /submissions/{submissionId}
+  POST   /submissions/{submissionId}/complete
+  DELETE /submissions/{submissionId}/sponsor-access
+Internal
+  /api/inngest (Inngest serve endpoint, signed)
+
+The full contracts are in docs/openapi.yaml and docs/API_CONTRACTS.md.
+
+--------------------------------------------------------------------------------
+9. BACKGROUND JOBS (Inngest app id "festivallens")
+--------------------------------------------------------------------------------
+
+  photo-process                 event photo.process
+  challenge-process-submission  event challenge.process_submission (5 attempts)
+  brand-export                  event brand.export
+  face-index                    event photo.faces.index
+  face-search                   event face_search.process
+  challenge-maintenance         cron */5 * * * *   (schedule tick, reward expiry)
+  face-maintenance              cron TZ=UTC */5 * * * *
+  platform-maintenance          cron TZ=UTC 7 * * * *
+
+Locally, `pnpm jobs:dev` runs the Inngest dev server against
+http://localhost:3000/api/inngest. PUT /api/inngest re-syncs the functions.
+
+--------------------------------------------------------------------------------
+10. CONFIGURATION (.env.example lists every variable; values are not here)
+--------------------------------------------------------------------------------
+
+  App and providers: APP_ENV, APP_BASE_URL, PUBLIC_FRONTEND_URL, LOG_LEVEL,
+    SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY, INNGEST_DEV,
+    INNGEST_EVENT_KEY, INNGEST_SIGNING_KEY
+  Secrets: GUEST_SESSION_SECRET, REWARD_CODE_SECRET
+  Uploads: UPLOAD_MAX_FILE_BYTES, UPLOAD_MAX_FILES_PER_SESSION,
+    UPLOAD_URL_TTL_SECONDS, DOWNLOAD_URL_TTL_SECONDS, UPLOAD_GRACE_HOURS,
+    IMAGE_MAX_PIXELS
+  Photo rules: PHOTO_MISSING_GPS_POLICY, PHOTO_TERMS_VERSION,
+    CHALLENGE_TERMS_VERSION, PHOTO_TIME_TOLERANCE_MINUTES,
+    ARTIST_MATCH_TOLERANCE_MINUTES
+  Sessions: GUEST_SESSION_TTL_HOURS, INVITATION_TTL_HOURS
+  AI: IMAGE_VALIDATION_PROVIDER (mock|openai), FESTIVAL_PHOTO_VISION_ENABLED,
+    OPENAI_API_KEY, OPENAI_VISION_MODEL, OPENAI_MODERATION_MODEL,
+    OPENAI_TIMEOUT_MS, AI_PRICE_INPUT_PER_MTOK, AI_PRICE_OUTPUT_PER_MTOK,
+    AI_PRICING_VERSION, AI_MAX_IMAGE_EDGE_PX
+  Face: FEATURE_FACE_SEARCH_ENABLED, FACE_PROVIDER (mock|opencv), FACE_PYTHON
+    (absolute path on Windows, because "python3" is a Store alias),
+    FACE_YUNET_MODEL, FACE_SFACE_MODEL, FACE_MODEL_VERSION,
+    FACE_MATCH_THRESHOLD, FACE_SEARCH_TTL_HOURS, FACE_CONSENT_VERSION,
+    SELFIE_RETENTION_MINUTES
+  Postman runner only (in .env.staging): POSTMAN_SUPERADMIN_EMAIL,
+    POSTMAN_SUPERADMIN_PASSWORD, optional POSTMAN_BASE_URL
+
+--------------------------------------------------------------------------------
+11. ENVIRONMENTS AND COMMANDS
+--------------------------------------------------------------------------------
+
+Local:
+  pnpm install
+  pnpm db:start      local Supabase (needs Docker Desktop running)
+  pnpm dev           API on http://localhost:3000/api/v1, uses .env.local
+  pnpm jobs:dev      Inngest dev server
+  pnpm db:reset · pnpm db:types · pnpm db:lint · pnpm db:test
+
+Staging (Supabase cloud project ref sujmhdbfstbtcrmswlfb, eu-west-1):
+  pnpm dev:staging   runs scripts/dev-staging.mjs, which loads .env.staging with
+                     process.loadEnvFile and starts `next dev`. `node --env-file`
+                     cannot be used because Next forwards execArgv through
+                     NODE_OPTIONS.
+  - All 16 migrations are applied (supabase db push --remote, always with a dry
+    run first and the owner's consent; never push seed.sql).
+  - "Confirm email" is disabled for testing; re-enable it before real use.
+  - A test platform admin exists (superadmin.staging@example.com); its
+    password is only in .env.staging.
+  - On Windows, stopping the dev task can leave the `next dev` child alive on
+    port 3000. Stop it by PID after checking its command line.
+
+Quality gates:
+  pnpm check (typecheck + lint + format:check + unit tests) · pnpm build ·
+  pnpm test:integration (needs local Supabase) · pnpm db:test · pnpm db:lint
+
+--------------------------------------------------------------------------------
+12. TESTS AND REAL RESULTS (details in docs/WORKLOG.md)
+--------------------------------------------------------------------------------
+
+Last full local run (before the 2026-12-11 pull, with Docker):
+  - unit 74/74, integration 50/50, pgTAP 105/105, db:lint clean, build OK
+    (as recorded in the incoming 2026-12-11 entries).
+  - After the merge: typecheck, lint and unit 74/74 pass. Integration and
+    pgTAP were not re-run, because Docker Desktop was not running.
+
+End-to-end Postman/newman on staging with real OpenAI (gpt-4.1-mini +
+omni-moderation-latest), 2026-12-11:
+
+  Run 1  0/73     collection bug: URLs written as { raw }, which newman ignores (fixed)
+  Run 2  72/79    wrong artistId capture (fixed)
+  Run 3  79/79    synthetic images; AI correctly rejected the challenge photo
+                  as NOT_A_FESTIVAL_SCENE
+  Run 4  82/82    AI-generated "Fruvivo" can photo; challenge APPROVED, reward
+                  allocated and redeemed; logo failed because the test brand
+                  was "Fizzy" (added --brand)
+  Run 5  82/82    --brand Fruvivo; every rule passed (SAFE, INSIDE_ZONE,
+                  LOGO_VISIBLE, FESTIVAL_SCENE_VISIBLE, IN_TIME_WINDOW)
+  Run 6  103/103  with --face; the face search returned only the photo of the
+                  searched person; another user got 404; withdrawal gave 204,
+                  then 404; DB check: photos INDEXED, selfie deleted, results
+                  cleared
+
+AI usage on 2026-12-11: 4 VISUAL_VALIDATION calls (9,799 input and 442 output
+units in total) and 8 MODERATION calls succeeded; one moderation call failed as
+`unavailable` and was retried automatically.
+
+How to run the E2E (API and jobs server already started):
+  pnpm postman:images --photo postman/source/<scene-with-product>.png \
+      --logo postman/source/<logo>.png \
+      --face-with postman/source/<person-A-at-festival>.png \
+      --face-without postman/source/<person-B-at-festival>.png \
+      --selfie postman/source/<person-A-selfie>.png
+  pnpm postman:run --skip-images --brand <BrandOnTheProduct> --face
+
+  - postman:images re-encodes every image (original metadata removed) and
+    stamps GPS inside the test zones (stage 44.41,26.09; booth 44.4225,26.1025;
+    outside 44.5,26.3) with the current time. Run it right before the
+    collection.
+  - postman:run checks /health, builds a temporary environment from the env
+    file and runs 9 folders / 100 requests with newman. It writes
+    postman/runs/<timestamp>/responses.log (every request and response;
+    passwords, tokens, signed URL query strings and reward codes masked) and
+    summary.txt, then deletes the raw report and the temporary environment.
+  - Flags: --env local|staging, --skip-images, --brand, --face.
+  - Folder 08 (face search) runs only with --face.
+  - postman:build regenerates the collection from scripts/postman-collection.ts.
+    Never edit the JSON by hand.
+
+--------------------------------------------------------------------------------
+13. STATUS AND OPEN WORK
+--------------------------------------------------------------------------------
+
+Done:
+  - Photos (PHOTO-01..14), artists (ART-01..09), organizer stats (STAT-01..03)
+  - AI vision (AI-01..08)
+  - Brands, challenges, submissions, rewards, brand analytics (Developer 2
+    scope)
+  - Festivals (FEST-01..09), AUTH-01, AUTH-04
+  - Backend E2E (QA-09)
+
+In progress or open:
+  - FACE-02..11: implemented and verified end-to-end on synthetic faces.
+    docs/BACKEND_TASKS.md still shows TODO in the Phase 5 table and
+    IN_PROGRESS in the 2026-12-11 update; reconcile the table.
+    FACE-01/07/12 still need an authorized real dataset, FAR/FRR measurement
+    and a production threshold. Production use is blocked on legal approval /
+    DPIA.
+  - AI-09: a formal real-provider evaluation (docs/AI_VISION_EVALUATION.md)
+    has not been run. Only the E2E runs above exist.
+  - AUTH-02/03/05/07, FEST-10, ART-10, QA-03 (isolation tests), QA-08 (audit
+    wiring), QA-05..07 (load and abuse tests).
+  - CORE-04 (staging is partly done: Supabase only; Vercel and Inngest cloud
+    are not set up), CORE-05/06/08, CORE-07 (CI), QA-01/02/04/10.
+  - Automated tests for scripts/face-embeddings.py (only manual checks so far).
+  - Re-run the integration and pgTAP suites locally (Docker) for the
+    2026-12-11 code.
+  - Fill in AI_PRICE_* with real OpenAI prices so that budgets are meaningful.
+  - Confirm ADR-012 with the owner.
+  - Owner questions still open: hosting region / data residency, uploader photo
+    licence, production SMTP provider, authorized face dataset and consent form.
+
+Operational reminders for the owner:
+  - Rotate the OpenAI key that was shared in chat; it expires on 2026-12-17.
+  - Re-enable "Confirm email" on staging before any real use.
+  - Keep an OpenAI budget limit and auto-reload off.
+
+================================================================================
+END OF PROMPT
+================================================================================

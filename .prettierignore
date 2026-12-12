@@ -1,0 +1,7 @@
+.next
+node_modules
+coverage
+pnpm-lock.yaml
+supabase/.temp
+supabase/.branches
+src/shared/database/database.types.ts

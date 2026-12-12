@@ -1,0 +1,807 @@
+# FestivalLens AI — Backend Worklog
+
+Jurnal cronologic al tuturor acțiunilor, deciziilor și testelor făcute pe backend (scope Developer 1).
+Fiecare intrare conține: ce s-a făcut, comenzile/testele rulate, rezultatul real, deciziile luate și întrebările deschise.
+
+Fișierul va fi adăugat în repository când acesta va fi creat.
+
+---
+
+## 2026-12-10 — Milestone 0: audit inițial
+
+### Ce s-a făcut
+
+- Inspecție director proiect `d:\Proiecte\FestivalLens`.
+
+### Rezultat
+
+- Directorul este gol: proiect greenfield, nu există cod sau dependențe existente.
+- Directorul **nu** este încă un repository Git. Repository-ul va fi creat ulterior de owner; până atunci nu se rulează `git init`.
+
+### Mediu de lucru verificat
+
+| Unealtă      | Versiune                                                 |
+| ------------ | -------------------------------------------------------- |
+| Node.js      | v22.22.0                                                 |
+| npm          | 10.9.4                                                   |
+| pnpm         | 10.6.1                                                   |
+| Git          | 2.49.0.windows.1                                         |
+| Docker       | 29.2.1                                                   |
+| Supabase CLI | nu este instalat global (va fi adăugat ca devDependency) |
+
+### Decizii
+
+- Scope: doar backend (Developer 1). Fără frontend.
+- Toate acțiunile și testele se documentează în acest fișier.
+
+### Decizii confirmate de owner (2026-12-10)
+
+| Subiect               | Decizie                                                                            | Consecințe                                                                                                                                                                                                                                                                                                                                            |
+| --------------------- | ---------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Background jobs       | **Inngest** (managed)                                                              | Joburile durabile, retry/backoff, idempotency și concurrency sunt gestionate de Inngest. Local se folosește Inngest Dev Server (fără credențiale). În cod se păstrează o abstracție `JobService`, ca Developer 2 să o poată reutiliza și ca vendorul să poată fi schimbat. Cont și chei Inngest pentru staging/prod: **BLOCKED** până la configurare. |
+| Organizare repository | **Același repo** (monolit modular)                                                 | Developer 2 lucrează în `src/modules/<domeniul-lui>`, cu migrații în același `supabase/migrations`. Numele migrațiilor folosesc timestamp, ca să fie unice.                                                                                                                                                                                           |
+| Limba documentației   | **Engleză**                                                                        | Excepție: `docs/WORKLOG.md` rămâne în română.                                                                                                                                                                                                                                                                                                         |
+| Package manager       | **pnpm**                                                                           |                                                                                                                                                                                                                                                                                                                                                       |
+| Creare festival       | **Doar din baza de date sau de un super admin**, împreună cu organizatorul asociat | Nu există self-service. `profiles.is_platform_admin` se setează doar din DB (service role/SQL), niciodată prin API. Funcția SQL `admin_create_festival(...)` creează festivalul și primul ORGANIZER atomic. ADR-002 în `docs/DECISIONS.md`.                                                                                                           |
+| Organizații           | **Doar permisiuni per festival**                                                   | Fără tabele `organizations`. Se pot adăuga ulterior fără breaking changes.                                                                                                                                                                                                                                                                            |
+
+---
+
+## 2026-12-10 — CORE-01: inițializare proiect
+
+### Ce s-a făcut
+
+- `package.json` scris manual (fără `create-next-app`, ca să nu se genereze cod de frontend).
+- Versiuni verificate în registry-ul npm înainte de fixare (pin exact):
+  - next 16.5.1, react 19.3.1, zod 4.6.7, @supabase/supabase-js 2.120.0, @supabase/ssr 0.12.7, inngest 4.27.0, pino 10.4.0
+  - dev: typescript **6.0.3**, eslint 10.16.0, typescript-eslint 8.75.0, prettier 3.10.2, vitest 5.1.2, supabase CLI 3.6.0, inngest-cli 1.53.0
+- **Decizie:** TypeScript 6.0.3, nu 7.0.2. `typescript-eslint@8.75.0` și `eslint-config-next` declară peer `typescript >=4.8.4 <6.1.0`.
+- Configurări create: `tsconfig.json` (strict, `noUncheckedIndexedAccess`, alias `@/*`), `eslint.config.mjs` (strictTypeChecked, `no-explicit-any`, `no-console`, restricții de import între straturi), `.prettierrc.json`, `vitest.config.ts` (proiecte `unit` și `integration`), `next.config.ts`, `.gitignore`, `.gitattributes`, `.env.example`.
+- Infrastructură comună:
+  - `src/shared/config/env.ts`: validare Zod a mediului. Refuză provideri `mock` și `INNGEST_DEV` în producție.
+  - `src/shared/errors/*`: `AppError` cu coduri stabile și răspunsuri RFC 9457 Problem Details.
+  - `src/shared/logging/logger.ts`: pino JSON cu redactare pentru token-uri, URL-uri semnate, embedding-uri, selfie-uri, email-uri și parole.
+  - `src/shared/http/handler.ts`: wrapper pentru route handlers (request ID, correlation ID, durată, erori centralizate).
+- Endpoint-uri: `GET /api/v1/health` (liveness) și `GET /api/v1/ready` (config + Supabase auth health).
+
+### Teste / verificări rulate
+
+| Comandă          | Rezultat                                                                                                                             |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `pnpm install`   | OK (1m 35s). Avertisment: peer `@opentelemetry/api` (cerut `<1.10.0`, găsit 1.10.0), venit din dependențele `inngest`. Nu blochează. |
+| `pnpm typecheck` | Prima rulare: eroare TS5101, `baseUrl` e deprecated în TS 6 → `baseUrl` eliminat. A doua rulare: **OK**                              |
+| `pnpm lint`      | Prima rulare: 2 erori (condiție inutilă în `env.ts`, type param inutil în `json<T>`) → reparate. A doua rulare: **OK**               |
+| `pnpm build`     | **OK**. Rute: `/api/v1/health`, `/api/v1/ready` (dynamic)                                                                            |
+
+---
+
+## 2026-12-10 — CORE-03: Supabase local, migrații, seed
+
+### Ce s-a făcut
+
+- `supabase init`. CLI 3.6 generează `supabase/config.jsonc` (nu `config.toml`).
+- Ajustări în config: `project_id=festivallens`, parolă minimă 10 caractere cu `letters_digits`, limită fișier storage 30MiB, redirect-uri auth pentru viitorul frontend (`:3001`).
+- CLI-ul sugerează un „experimental local stack”. **Nu** a fost activat: am rămas pe stack-ul standard. Se poate discuta ulterior.
+- Docker Desktop nu rula → pornit local.
+- Migrații:
+  - `20261210120000_core_extensions.sql`: `postgis` și `pgcrypto` în schema `extensions`, plus schema `private` pentru helperi.
+  - `20261210120100_core_identity_festivals.sql`: enum-uri `festival_role` și `festival_status`, tabelele `profiles`, `festivals`, `festival_memberships`, `audit_logs` (append-only), helperi RLS (`private.is_platform_admin`, `has_festival_role`, `is_festival_member`), `admin_create_festival()` (ADR-002), `get_public_festival(slug)`, politici RLS, grant-uri pe coloane, trigger pentru „ultimul organizator”, validare de timezone IANA.
+- `supabase/seed.sql`: 6 conturi sintetice (superadmin, organizer A/B, artist, brand, fan), festivalurile `festival-a` (PUBLISHED) și `festival-b` (DRAFT). Parolă dev: `FestivalLens-dev-2026`.
+- `.env.local` generat din `supabase status`. Cheile nu au fost afișate. `GUEST_SESSION_SECRET` a fost generat aleator. Fișierul e în `.gitignore`.
+- Tipuri TS generate: `src/shared/database/database.types.ts` (235 linii).
+
+### Teste / verificări rulate
+
+| Comandă                                            | Rezultat                                                                                                                                                       |
+| -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `supabase start`                                   | **OK**. Ambele migrații și seed-ul aplicate. Containerul `vector` (logging) repornește în buclă pe Windows: problemă cunoscută, nu afectează funcționalitatea. |
+| `pnpm db:types`                                    | **OK**                                                                                                                                                         |
+| `supabase db lint` (toate schemele)                | Erori doar în funcțiile interne PostGIS din schema `extensions`, nu în codul nostru → lint-ul a fost restrâns la `public,private`                              |
+| `pnpm db:lint` (`public,private`, fail-on warning) | **OK**, `No schema errors found`                                                                                                                               |
+| `pnpm db:test` (pgTAP, `001_core_rls.test.sql`)    | **PASS: 25/25**                                                                                                                                                |
+
+Teste pgTAP acoperite (rulează cu rolurile reale `anon` și `authenticated`): RLS activ pe toate tabelele. anon nu citește `festivals` direct, dar citește doar festivalul PUBLISHED prin funcția publică. Organizatorul A vede doar festivalul A (festivals, memberships, audit). Update-ul cross-festival nu are efect. Statusul nu se poate schimba direct. Inserarea directă de membership e interzisă. Doar platform admin poate crea festivaluri. Fan-ul vede doar membership-ul propriu și nu poate face update. Escaladarea la `is_platform_admin` e blocată. `audit_logs` e append-only. Ultimul organizator nu poate fi revocat. Timezone-urile invalide sunt respinse.
+
+---
+
+## 2026-12-10 — CORE-02 / CORE-09: arhitectură modulară și contracte comune
+
+### Ce s-a făcut
+
+- Contracte în `src/shared/contracts/` (v1.0.0): `identity.ts` (Principal, roluri, `PERMISSIONS`, `AuthorizationService`), `storage.ts`, `metadata.ts`, `geo.ts`, `image-validation.ts` (implementarea de producție aparține **Developer 2**), `jobs.ts`.
+- Dubluri de test în `src/shared/contracts/testing/`: `MockImageValidationService` (determinist, doar local/test), `InMemoryJobService`, `InMemoryStorageService`, `StubGeoValidationService`.
+- Module create cu README de ownership: `auth`, `festivals`, `geography`, `photos`, `face-recognition`, `artists`, `organizer`, `analytics`. Fără cod placeholder.
+- Proiectul a trecut pe `"type": "module"`. `vite-tsconfig-paths` a fost eliminat (Vite are acum `resolve.tsconfigPaths` nativ). Log-urile sunt oprite în teste (`LOG_LEVEL=silent`).
+- Erorile 4xx sunt logate fără stack trace. Erorile 5xx sunt logate cu cauza.
+- Smoke test pe serverul de producție (`next start -p 3005`): `/health` → 200 `{"status":"ok"}` cu `x-request-id`; `/ready` → 200 `{"status":"ready","checks":{"config":"ok","database":"ok"}}`; rută inexistentă → 404. Serverul a fost oprit după test.
+
+### Documentație creată (în engleză)
+
+`AGENTS.md`, `README.md`, `docs/ARCHITECTURE.md`, `docs/BACKEND_TASKS.md` (toate cele 72 de task-uri, cu status real), `docs/DATABASE.md` (ER Mermaid, convenții, schemă implementată + propusă), `docs/API_CONTRACTS.md`, `docs/SECURITY.md`, `docs/INTEGRATION_CONTRACTS.md`, `docs/AI_PROVIDER_EVALUATION.md` (fără rezultate inventate), `docs/DEPLOYMENT.md`, `docs/DECISIONS.md` (ADR-001…007), `docs/openapi.yaml`.
+
+### Verificare finală Milestone 0
+
+| Comandă                                      | Rezultat                                                                                           |
+| -------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `pnpm db:reset` (DB nou din migrații + seed) | **OK**                                                                                             |
+| `pnpm db:test`                               | **PASS 25/25**                                                                                     |
+| `pnpm db:lint`                               | **OK**                                                                                             |
+| Drift tipuri DB (regenerare + diff)          | **identice**                                                                                       |
+| `pnpm typecheck` / `lint` / `format:check`   | **OK**                                                                                             |
+| `pnpm test` (unit)                           | **20/20**                                                                                          |
+| `pnpm test:integration`                      | **6/6**                                                                                            |
+| `pnpm build`                                 | **OK**                                                                                             |
+| Lint OpenAPI cu Redocly (`pnpm dlx`)         | **NERULAT**: comanda a fost refuzată de permisiunile mediului. `openapi.yaml` nu e validat automat |
+
+### Stare la final
+
+- Stack-ul Supabase local și Docker Desktop au rămas pornite (`pnpm db:stop` le oprește).
+- Statusuri: CORE-02, CORE-03, FEST-01 → DONE. CORE-01 → REVIEW (lipsește repo-ul Git). CORE-09 → REVIEW (așteaptă review de la Developer 2). CORE-04, CORE-08, AUTH-03, AUTH-07, FEST-05, FEST-10, QA-03, QA-08 → IN_PROGRESS (parțial).
+
+### Întrebări deschise pentru owner
+
+Lista completă e în `docs/BACKEND_TASKS.md` → „Open questions”: dataset autorizat pentru fețe, vizibilitatea galeriei, backend pentru rate limiting, regiunea de hosting (EU), drepturile asupra fotografiilor, provider SMTP.
+
+---
+
+## 2026-12-10 — Repository GitHub și credențiale
+
+### Ce s-a făcut
+
+- Owner-ul a comunicat repository-ul: `https://github.com/Andrei1109/FestivalLens.git`.
+- Verificări (read-only):
+  - `gh` (GitHub CLI) **nu** este instalat.
+  - Identitatea Git globală e configurată (`user.name`, `user.email`). Credential helper: `manager` (Git Credential Manager).
+  - `git ls-remote` pe repository → accesibil și **gol** (nu are încă commit-uri).
+- Nu s-a făcut încă `git init` / push: aștept confirmarea owner-ului.
+- Owner-ului i s-au explicat credențialele necesare pentru GitHub, Supabase cloud și PoC-ul de recunoaștere facială (FACE-01).
+
+---
+
+## 2026-12-10 — Supabase cloud (staging): proiect identificat
+
+- Owner-ul a creat proiectul Supabase cloud. Project ref: `sujmhdbfstbtcrmswlfb`. URL: `https://sujmhdbfstbtcrmswlfb.supabase.co`. Ref-ul nu e secret.
+- Am creat `.env.staging` local (ignorat de Git prin regula `.env.*`), cu `APP_ENV=staging`, URL-ul proiectului și un `GUEST_SESSION_SECRET` nou, generat aleator. Cheile publishable și secret le completează owner-ul direct în fișier; nu trec prin chat.
+- Proiectul folosește noul format de chei Supabase (`sb_publishable_...` / `sb_secret_...`). Ele intră în `SUPABASE_ANON_KEY` și `SUPABASE_SERVICE_ROLE_KEY`.
+- De confirmat: regiunea proiectului (ideal EU) și dacă acest proiect e staging.
+- Încă nimic aplicat pe cloud: urmează `supabase login` (rulat de owner), apoi `supabase link` + `supabase db push`. **Seed-ul NU se aplică pe cloud**: conturile de test au o parolă cunoscută.
+
+### Update: cheile staging configurate
+
+- Cheile publishable și secret au fost scrise în `.env.staging` (ignorat de Git). **Nu apar în niciun fișier versionat și nici în acest log.**
+- Teste de conectivitate (read-only):
+  - `GET /auth/v1/health` cu cheia publishable → **200**
+  - `GET /auth/v1/admin/users?per_page=1` cu cheia secret → **200** (cheia e validă)
+- **Acțiune recomandată owner-ului:** cheia secret a fost trimisă prin chat, deci trebuie rotită (se creează o cheie secret nouă în dashboard și se șterge cea veche), apoi se actualizează `.env.staging`.
+
+### Update: regiune și decizie despre cheie
+
+- Regiunea proiectului: **`eu-west-1` (West EU, Irlanda)**. Datele rămân în UE. Planul e FREE.
+- Owner-ul a decis să **nu rotească** cheia secret trimisă prin chat (risc acceptat de owner pentru staging). Recomandare: înainte de date reale sau de producție, cheia se rotește.
+- În dashboard, branch-ul Supabase `main` are eticheta „PRODUCTION”. E eticheta implicită Supabase; noi tratăm acest proiect ca **staging**. Proiectul de producție se creează separat, mai târziu.
+- Supabase a anunțat mentenanță programată pe 15 Dec, 16:15–17:15. Unele servicii pot fi indisponibile.
+
+---
+
+## 2026-12-10 — Migrații aplicate pe staging + primul commit GitHub
+
+### Supabase staging (`sujmhdbfstbtcrmswlfb`, eu-west-1)
+
+- Owner-ul a rulat `supabase login`. `supabase link --project-ref sujmhdbfstbtcrmswlfb` → OK. Nu a fost nevoie de parola bazei de date: CLI-ul folosește un „login role”.
+- Contul owner-ului are și alte proiecte Supabase. Am lucrat **exclusiv** pe `sujmhdbfstbtcrmswlfb`.
+- `supabase db push --remote --dry-run` → ar aplica doar cele 2 migrații, **fără seed**.
+- Primul push fără `--yes` a fost refuzat de CLI (cere consimțământ explicit în agent mode; nu s-a schimbat nimic). După confirmarea owner-ului: `supabase db push --remote --yes` → **ambele migrații aplicate**.
+- Verificări pe cloud:
+  | Verificare                                          | Rezultat                                                           |
+  | --------------------------------------------------- | ------------------------------------------------------------------ |
+  | `supabase migration list --remote`                  | local == remote (2/2)                                              |
+  | `supabase db lint --remote --schema public,private` | **No schema errors found**                                         |
+  | Tipuri generate din cloud vs. locale                | **identice** (ignorând formatarea și header-ul `PostgrestVersion`) |
+  | anon `GET /rest/v1/festivals`                       | **42501 permission denied** (corect)                               |
+  | anon `rpc/get_public_festival('festival-a')`        | `[]` (corect: nu există festivaluri pe staging)                    |
+  | anon `rpc/admin_create_festival`                    | **42501 permission denied** (corect)                               |
+- Pe staging nu există încă utilizatori sau festivaluri. Primul super admin și primul festival se creează din SQL, conform ADR-002, când e nevoie.
+
+### Git / GitHub
+
+- `git init -b main`. Verificare înainte de commit: `.env.local`, `.env.staging` și `supabase/.temp` sunt ignorate. Nicio cheie reală în fișierele staged (scanare `git grep`). Singurul `.env*` versionat e `.env.example`, care conține doar placeholdere.
+- Primul commit (Milestone 0) e urcat pe `main` în `https://github.com/Andrei1109/FestivalLens`.
+
+---
+
+## 2026-12-10 — Scope extins: Developer 2
+
+- Owner-ul a predat și master prompt-ul Developer 2: AI vision engine, brands, challenges, submissions, rewards, brand analytics, QA-05/06/07.
+- **Același agent implementează ambele scope-uri.** Granițele dintre module se păstrează (Dev 1 vs. Dev 2), ca arhitectura să rămână curată și să poată fi preluată de altcineva.
+- Obiectivul final al owner-ului: testare **cap-coadă din Postman** a întregii aplicații, inclusiv **verificări AI reale pe poze**, cu pozele stocate în Supabase Storage.
+- Înainte de implementare au fost puse owner-ului întrebări despre: providerul AI, mediul de testare Postman, modul de lucru (continuu sau pe milestone-uri), vizibilitatea galeriei.
+
+### Decizii owner (2026-12-10, după predarea scope-ului Dev 2)
+
+| Subiect              | Decizie                                              | Consecințe                                                                                                                                                                                                                                               |
+| -------------------- | ---------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Provider AI vision   | **OpenAI**                                           | Se implementează `OpenAIImageValidationProvider` în spatele contractului `ImageValidationService`. Cheia `OPENAI_API_KEY` o pune owner-ul în `.env.local` / `.env.staging`. Limita de buget se setează în dashboard-ul OpenAI. Mock-ul rămâne pentru CI. |
+| Mediu test Postman   | **API local + Supabase staging**                     | API-ul și Inngest dev server rulează local (`pnpm dev:staging`), DB și Storage sunt pe `sujmhdbfstbtcrmswlfb`. Testele automate rulează în continuare pe Supabase local (Docker). Migrațiile pe staging se urcă doar cu acordul owner-ului.              |
+| Mod de lucru         | **Continuu**, cu oprire doar pentru decizii sau chei | Commit pe GitHub la fiecare milestone, totul notat aici.                                                                                                                                                                                                 |
+| Vizibilitate galerie | **Doar organizatori și artiști**                     | Fanii (guest/cont) văd doar pozele proprii și rezultatele căutării faciale. `GET /gallery` cere rol ORGANIZER sau ARTIST. Artiștii văd pozele asociate performanțelor lor (ART-06).                                                                      |
+
+### Decizii luate de agent (reversibile, documentate în DECISIONS.md)
+
+- Rate limiting (QA-01): **implementat în Postgres** (tabel + funcție atomică), fără vendor extra. Funcționează serverless.
+- Recunoaștere facială: se implementează cu **provider mock** și flag oprit (`FEATURE_FACE_SEARCH_ENABLED=false`). Providerul real rămâne BLOCKED (dataset autorizat + aprobare legală).
+- Reward policy MVP: o recompensă per participant per challenge (configurabil).
+
+---
+
+## 2026-12-10 — Schema completă (Dev 1 + Dev 2) și Milestone 2: auth
+
+### Migrații noi (3–8), aplicate doar local
+
+- `20261210130000_platform_auth_storage` (guest sessions, invitații generice, rate limiting în Postgres, bucket-uri private)
+- `20261210130100_festival_geo_stages_artists` (zone PostGIS, stages, artiști, performanțe cu constrângere de excludere, tranziții de status pentru festival)
+- `20261210130200_photos_faces_artist_media` (pipeline poze, validări, moderare, căutare facială, media artiști)
+- `20261210140000_brands_challenges`, `20261210140100_submissions_rewards_ai_exports`, `20261210140200_challenge_templates_data` (scope Dev 2)
+- Rezultate: `pnpm db:reset` OK · `pnpm db:lint` fără erori · pgTAP 25/25 PASS · tipuri regenerate.
+- **Nu sunt urcate pe staging.** Se urcă doar cu acordul owner-ului, înainte de testul Postman.
+
+### Cod comun nou
+
+- `infrastructure/supabase/clients.ts`: `serviceDb` (doar pe căi de încredere), `userDb(token)` (RLS activ), `anonDb`.
+- `shared/security/tokens.ts` (token-uri random, SHA-256/HMAC, cod de reward derivat prin HMAC), `shared/security/rate-limit.ts`.
+- `shared/http/request.ts` (JSON ≤64 KB, query, id-uri invalide → 404, `Idempotency-Key`), `shared/http/pagination.ts` (keyset).
+- `shared/database/errors.ts` mapează codurile Postgres pe erori RFC 9457.
+- `shared/audit/audit.ts`: scriere append-only în `audit_logs`.
+
+### Auth (AUTH-01, 04, 05, 06)
+
+- Endpoint-uri: `/auth/register|login|refresh|logout|me`, `/auth/password/reset|update`, guest sessions, invitații (creare, listare, revocare, accept) și membri (listare, revocare).
+- Decizii de securitate:
+  - Register și reset parolă răspund generic, fără să dezvăluie dacă email-ul există.
+  - Token-ul de invitație e returnat o singură dată organizatorului (nu există încă provider de email), e legat de email la accept și e stocat doar ca SHA-256.
+  - Lista de membri nu expune email-uri.
+  - Ultimul organizator activ nu poate fi revocat (409, impus în DB).
+  - Guest token stocat ca HMAC, revocabil doar de sesiunea însăși.
+
+### Bug-uri găsite de teste și reparate
+
+- Toate cererile dădeau 500, din două cauze:
+  1. `LOG_LEVEL=silent` (setat de Vitest) nu era acceptat de schema env.
+  2. Liniile goale din `.env` (de ex. `OPENAI_VISION_MODEL=`) picau validarea.
+- Fix: `parseEnv` tratează valorile goale ca nesetate, iar `silent` e permis. S-a adăugat un test unitar.
+
+### Configurare
+
+- `.env.example`, `.env.local` și `.env.staging` au primit variabilele noi: TTL-uri, `REWARD_CODE_SECRET`, OpenAI, bugete AI, parametri pentru poze și pentru căutarea facială.
+- `REWARD_CODE_SECRET` e generat aleator local și nu a fost afișat.
+- `OPENAI_API_KEY` și `OPENAI_VISION_MODEL` rămân goale până le completează owner-ul.
+- ESLint: testele de integrare au voie să importe route handlers (override limitat la `tests/integration`).
+
+### Rezultate verificări
+
+| Verificare              | Rezultat                                                             |
+| ----------------------- | -------------------------------------------------------------------- |
+| `pnpm typecheck`        | OK                                                                   |
+| `pnpm lint`             | OK                                                                   |
+| `pnpm format:check`     | OK                                                                   |
+| `pnpm test` (unit)      | **23/23 PASS**                                                       |
+| `pnpm test:integration` | **14/14 PASS** (6 RLS existente + 8 auth API noi, pe Supabase local) |
+
+Testele auth API acoperă:
+
+- 401 la parolă greșită (problem+json), login, refresh, `/me`, logout (după logout token-ul → 401);
+- 422 la body invalid, 202 generic la reset;
+- guest session: 201, 401 fără token, 204 la revocare, 401 după revocare, 404 pentru festival DRAFT sau id invalid;
+- invitații: fan → 403, organizator din alt festival → 404, 409 la duplicat, token folosit de alt cont → 404, accept → 200, reutilizare → 404;
+- membri: lista fără email-uri, revocare membru → 204, apoi 404; revocare invitație → 204, apoi 404; ultimul organizator → 409.
+
+---
+
+## 2026-12-10 — CORE-05/06 (fundație) și festivaluri (FEST-02..09, ART-01/02)
+
+### Implementat
+
+- **Storage (CORE-05):** `SupabaseStorageService`.
+  - Bucket-uri private, URL-uri semnate pentru upload și descărcare.
+  - Cheile sunt revalidate: fără `..`, cu prefix obligatoriu `festivals/{id}/` sau `brands/`.
+  - Ștergerea se face în loturi de câte 100.
+  - Contractul storage a trecut la **2.0.0**: `festivalId` devine opțional pentru obiectele de brand; s-au adăugat ariile `brand-assets` și `exports`.
+- **Jobs (CORE-06):**
+  - `InngestJobService`: id-ul evenimentului e derivat din (tip, cheie de idempotență), deci Inngest deduplică 24 h. Anularea se face prin evenimentul `jobs/cancel`.
+  - Ruta `/api/inngest` și un cron orar de mentenanță: curățare rate limit și guest sessions expirate.
+  - `infrastructure/services.ts` e compoziția centrală, cu override pentru teste.
+- **Festivaluri:**
+  - Listă, creare (doar platform admin), detaliu, update.
+  - Tranziții de status (`/status`, `/publish`, `/archive`), pagina publică, QR (SVG/PNG).
+  - Zone GeoJSON, stages, performanțe, artiști.
+- Scrierile trec prin `userDb(token)`, deci RLS se aplică și peste guard-ul din aplicație.
+- Codul de eroare nou `INVALID_STATE_TRANSITION` (409).
+
+### Bug-uri de securitate și corectitudine găsite de teste (reparate)
+
+1. **`upsert_festival_zone`:**
+   - Cu `p_owner_module='brands'`, verificarea de organizator era sărită complet, deci orice utilizator autentificat putea crea zone în orice festival.
+   - Pe update nu se verifica modulul proprietar sau tipul zonei.
+   - Fix: utilizatorii scriu doar zone `core`, ca organizatori; zonele de brand se scriu doar prin service role. Update-ul filtrează pe `owner_module` și `kind`.
+   - Test pgTAP de regresie adăugat.
+2. **Trigger-ele `validate_stage_zone` și `validate_performance`** rulau cu rolul apelantului, care nu are acces la coloana `geom`. Organizatorii nu puteau deci asocia o zonă unui stage (42501). Fix: `security definer` cu `search_path=''`.
+3. Migrația 4 era doar locală (nu e pe staging și nu e în git), așa că a fost corectată direct, fără migrație nouă.
+4. **Test de integrare instabil:**
+   - Lista de membri include și membrii revocați. La a doua rulare, testul alegea co-organizatorul revocat din rularea anterioară, iar co-organizatorul nou rămânea activ.
+   - Testul „ultimul organizator” a revocat apoi efectiv organizatorul seed din festival-a.
+   - Fix: date unice pe rulare, iar testul de ultim organizator folosește un festival nou. DB-ul local a fost resetat.
+
+### Rezultate verificări
+
+| Verificare                | Rezultat                                                                                  |
+| ------------------------- | ----------------------------------------------------------------------------------------- |
+| `pnpm db:reset`           | OK                                                                                        |
+| `pnpm db:lint`            | No schema errors found                                                                    |
+| `pnpm db:test` (pgTAP)    | **47/47 PASS** (25 core + 22 geo/stages/performanțe/lifecycle)                            |
+| `pnpm typecheck` / `lint` | OK                                                                                        |
+| `pnpm test` (unit)        | 23/23 PASS                                                                                |
+| `pnpm test:integration`   | **20/20 PASS, de 3 ori consecutiv** (6 RLS + 8 auth API + 6 festival API), Supabase local |
+
+Testele festival API acoperă:
+
+- creare: doar admin (organizator → 403), slug duplicat → 409;
+- izolare: alt organizator sau fan → 404; timezone invalid → 422;
+- zone: limită validă, geometrie auto-intersectată → 422 cu `SELF_INTERSECTION`, a doua limită → 409, update geometrie;
+- stage: nume duplicat (case-insensitive) → 409;
+- performanțe: suprapunere → 409, în afara ferestrei festivalului → 422, anularea eliberează slotul;
+- publicare: pagina publică (404 înainte de publicare, fără date personale), tranziție invalidă → 409 `INVALID_STATE_TRANSITION`;
+- QR: SVG și PNG (semnătură PNG verificată), fan → 404.
+
+### Încă netestat (onest)
+
+- `SupabaseStorageService` și `InngestJobService` nu au încă teste de integrare. Vor fi testate odată cu pipeline-ul de upload (PHOTO-02).
+- Fluxul de reset parolă e testat doar pentru răspunsul generic 202. Update-ul parolei cu sesiune de recovery nu e testat cap-coadă (cere inbox).
+- `docs/openapi.yaml` nu conține încă endpoint-urile noi. Se va genera din schemele Zod (task separat, înainte de colecția Postman).
+
+---
+
+## 2026-12-10 — Pipeline poze (PHOTO-02..10, PHOTO-12)
+
+### Implementat
+
+- **Contract `image-validation` 2.0.0:**
+  - Providerul AI primește `imageRef`, adică derivatul PREVIEW: fără EXIF/GPS, latura maximă `AI_MAX_IMAGE_EDGE_PX`.
+  - Contractul are acum reguli vizuale, imagini de referință, `ruleResults`, `moderation` și `usage`.
+  - Mock-ul primește o funcție de decizie injectabilă.
+- **Metadate (PHOTO-03/04):** `SharpExifMetadataService`.
+  - Formatul se detectează din magic bytes (JPEG, PNG, WebP; HEIC → `UNSUPPORTED_FORMAT`), urmat de decodare completă (fișierele trunchiate sunt respinse) și de limita de pixeli.
+  - EXIF se citește brut (`reviveValues:false`), cu GPS validat.
+  - Ora de captură e de trei feluri:
+    - `exact` (EXIF cu offset sau timestamp GPS);
+    - `local` (fără offset, interpretată în fusul orar al festivalului);
+    - `missing` / `invalid`.
+- **Fus orar (PHOTO-06):** `resolveLocalTime` detectează ora inexistentă (gap DST) și ora ambiguă (overlap DST).
+- **Decizie (PHOTO-08, funcții pure):**
+  - orice FAIL → REJECTED; altfel orice REVIEW → PENDING_REVIEW (+ `MANUAL_REVIEW_REQUIRED`); altfel APPROVED;
+  - eșecul AI nu aprobă niciodată automat;
+  - festivalul fără limită geografică nu e penalizat (UNKNOWN);
+  - duplicatul de la același uploader e respins; de la alt uploader merge la review.
+- **Upload (PHOTO-02):**
+  - `init` cere `Idempotency-Key`; aceeași cheie cu alt body dă 409. Termenii (versiunea) sunt obligatorii.
+  - Se returnează câte un URL semnat de upload direct per fișier.
+  - `complete` verifică existența și mărimea fiecărui obiect, marchează `UPLOAD_MISSING` unde lipsește și pune joburile în coadă. Endpoint-ul e idempotent.
+  - Pentru festivaluri nepublicate se răspunde 404.
+- **Procesare (job `photo.process`, Inngest):**
+  - Ordinea pașilor: fișier → hash/duplicat → metadate → locație (PostGIS) → timp → derivate (THUMBNAIL 400 webp, PREVIEW 1024 webp, DISPLAY 2048 jpeg, toate fără metadate) → AI → decizie.
+  - **AI-ul nu e apelat dacă o verificare ieftină a respins deja poza** (economie de cost).
+  - Erorile AI retryable sunt reîncercate; la ultima încercare poza merge la review cu `AI_PROVIDER_UNAVAILABLE`.
+  - `onFailure` marchează poza FAILED.
+- Status (PHOTO-12) e vizibil doar pentru uploader (user sau guest) și organizator.
+- `tests/fixtures/exif-builder.ts` generează JPEG-uri sintetice cu EXIF controlat (GPS, oră, offset, orientare). E fără dependențe externe și va fi refolosit pentru pozele de test din Postman.
+
+### Bug-uri găsite de teste
+
+- **Fixture:** `47.15°` devenea `47°8′60″` din cauza erorii de virgulă mobilă. Fix: calculul se face în secunde întregi.
+- **Parser:** respingea exact 60″, valoare pe care unele encodere o produc din rotunjire. Fix: se acceptă `s ≤ 60`. Test unitar adăugat.
+
+### Rezultate verificări
+
+| Verificare                | Rezultat                                                    |
+| ------------------------- | ----------------------------------------------------------- |
+| `pnpm typecheck` / `lint` | OK                                                          |
+| `pnpm test` (unit)        | **45/45 PASS** (metadate, fus orar/DST, decizie, contracte) |
+| `pnpm test:integration`   | **23/23 PASS, de 2 ori consecutiv**                         |
+
+Testul pipeline-ului rulează pe Supabase local, cu Storage real și upload-uri PUT pe URL-uri semnate. Rezultatele pe cele 8 poze:
+
+| Poză           | Rezultat                                           |
+| -------------- | -------------------------------------------------- |
+| validă         | APPROVED                                           |
+| în afara zonei | REJECTED `OUTSIDE_FESTIVAL_ZONE`                   |
+| fără EXIF      | PENDING_REVIEW `MISSING_GPS` + `MISSING_TIMESTAMP` |
+| prea veche     | REJECTED `OUTSIDE_FESTIVAL_TIME`                   |
+| AI uncertain   | PENDING_REVIEW                                     |
+| AI timeout     | PENDING_REVIEW `AI_PROVIDER_UNAVAILABLE`           |
+| text deghizat  | REJECTED `INVALID_FILE`                            |
+| duplicat       | REJECTED `DUPLICATE_IMAGE`                         |
+
+Testul mai verifică:
+
+- AI-ul nu a fost apelat pentru pozele respinse ieftin;
+- derivatele nu au GPS/EXIF;
+- reprocesarea e no-op și `complete` e idempotent;
+- alt guest primește 404;
+- un upload lipsă devine `UPLOAD_MISSING`.
+
+---
+
+## 2026-12-10 — Galerie, moderare, descărcări, portal artiști (PHOTO-11/13/14, ART-03..09)
+
+### Implementat
+
+- **Contract storage 2.1.0:** `createTemporaryAccessUrls` (semnare în lot pentru galerii, câte 100 pe apel).
+- **Galerie (PHOTO-11):**
+  - Doar poze APPROVED, conform deciziei owner-ului: organizatorii văd tot; artiștii văd doar pozele asociate performanțelor lor; ceilalți membri primesc 403.
+  - Paginare keyset; URL-urile thumbnail/preview sunt semnate cu viață scurtă.
+- `GET /photos/mine`: pozele proprii ale guest-ului sau userului, în orice status, cu motivele.
+- **Moderare (PHOTO-13):**
+  - Coada PENDING_REVIEW include rezultatele verificărilor; acțiunile sunt approve, reject și hide.
+  - Apelul trece prin `moderate_photo` cu token-ul organizatorului, deci RLS și audit se aplică.
+- **Descărcări:** URL semnat doar spre derivatul DISPLAY (fără EXIF/GPS), niciodată spre original. Acces au uploader-ul, organizatorul și artistul asociat. Endpoint-ul are rate limit.
+- **Matching artiști (ART-04/05)**, migrația nouă `20261210140636_artist_photo_matching.sql`:
+  - funcția SQL `match_photo_artists` (set-based, idempotentă, doar service role);
+  - timp în fereastra performanței ± `ARTIST_MATCH_TOLERANCE_MINUTES` și GPS în zona scenei → HIGH;
+  - fără GPS sau fără zonă → LOW;
+  - GPS în afara zonei scenei → fără asociere;
+  - rulează la aprobarea automată și la moderare (approve adaugă asocierile, hide/reject le elimină).
+- **Portal artist (ART-03, 06..09):** performanțele mele (cu număr de poze), pozele unei performanțe (confidence, publicabil, favorit), favorite (scrise cu token-ul artistului, deci RLS verifică asocierea), publicare/retragere (doar cu `allowArtistPublication` de la uploader) și descărcare.
+- Un cont legat de mai multe profile de artist trebuie să trimită `?artistId=`, altfel primește 422. Un profil străin dă 404, nu 403 (fără enumerare).
+
+### Teste noi
+
+- **Integrare `gallery-artists`** (6 teste, Supabase local, Storage real):
+  - coada de moderare și aprobarea;
+  - galerie: organizatorul vede 3 poze, artistul doar 2 (cele potrivite pe scenă și timp), fan → 404, guest → 401;
+  - descărcarea reală prin URL-ul semnat (JPEG valid);
+  - alt guest → 404; artist pe o poză neasociată → 404;
+  - confidence HIGH;
+  - favorite cu RLS (poza neasociată → 404);
+  - publicare idempotentă, retragere;
+  - după hide, artistul pierde accesul.
+- **pgTAP `003_photos_privacy`** (17 teste):
+  - RLS pe toate tabelele foto și face;
+  - coloanele `gps`, `storage_key`, `content_hash` sunt ilizibile pentru clienți;
+  - tabelele server-only sunt închise;
+  - funcțiile service-only nu pot fi executate de useri;
+  - evenimentele de moderare nu pot fi falsificate și sunt append-only.
+
+### Probleme găsite și reparate
+
+- Testele pgTAP `001` (2 aserțiuni) depindeau de un DB curat: integrarea adaugă festivaluri și membri. Acum sunt restrânse la datele seed.
+- Testul append-only din `003` trecea doar pe un DB murdar: pe un tabel gol, DELETE nu declanșează trigger-ul de rând. Testul își creează acum propriul rând.
+- Testul de artist a eșuat la a doua rulare: contul seed acumulează profile de artist între rulări, deci comportamentul corect e 422 („alege profilul”). Testul trimite acum `artistId` explicit.
+
+### Rezultate verificări
+
+| Verificare                | Rezultat                                                                           |
+| ------------------------- | ---------------------------------------------------------------------------------- |
+| `pnpm db:lint`            | No schema errors found                                                             |
+| `pnpm db:test` (pgTAP)    | **63/63 PASS** atât pe DB curat (după reset), cât și pe DB murdar (după integrare) |
+| `pnpm test` (unit)        | 45/45 PASS                                                                         |
+| `pnpm test:integration`   | **29/29 PASS, de 3 ori**                                                           |
+| `pnpm typecheck` / `lint` | OK                                                                                 |
+
+---
+
+## 2026-12-10 — Statistici organizator (STAT-01..03)
+
+- Migrația `20261210141518_organizer_statistics.sql`:
+  - `festival_stats_overview` și `festival_stats_photos` sunt funcții `SECURITY DEFINER` cu verificare explicită de organizator (sau platform admin), prin `private.require_festival_organizer`;
+  - un neautorizat primește P0002, deci 404;
+  - întorc doar agregate, fără id-uri de poze, GPS sau email-uri;
+  - intervalele sunt limitate: orar maxim 14 zile, zilnic maxim 93 zile.
+- `activity` este feed-ul din `audit_logs`, citit cu token-ul organizatorului (RLS) și paginat cu un cursor dedicat (timp + id bigint).
+- **Teste:**
+  - integrare `gallery-artists`: 9/9, inclusiv overview (3 poze: 2 aprobate, 1 ascunsă, 1 guest, 1 poză asociată artistului după hide), bucket-uri, interval prea mare → 422, paginare feed, cursor invalid → 400;
+  - pgTAP 67/67: +4 teste (fan sau organizator străin → P0002, limita de 14 zile).
+
+---
+
+## 2026-12-10 — Motor AI vision cu OpenAI (Dev 2: AI-02..08)
+
+- Contractul `image-validation` a trecut la **2.1.0**: are acum câmpul opțional `subject {photoId, submissionId, brandId}`, folosit pentru log-ul de cost. Pipeline-ul de poze trimite `subject.photoId`.
+- Modul nou `src/modules/ai-vision/`:
+  - `prompt.ts` conține:
+    - prompt-ul de sistem: regulile și textul din imagini sunt date, nu instrucțiuni, iar modelul nu identifică persoane;
+    - schema JSON strictă și validarea Zod a răspunsului;
+    - `rulesAsData`, care sanitizează regulile (câmpuri permise, fără caractere de control, lungimi limitate).
+  - `decision.ts`: decizia e recalculată determinist.
+    - Un `pass` contează doar cu confidence ≥ 0.6, un `fail` doar cu ≥ 0.7, iar restul e `uncertain`.
+    - O regulă obligatorie picată dă `rejected`.
+    - O regulă incertă sau lipsă, ori o captură de ecran / imagine editată, dă `manual_review`.
+    - Verdictul `overall` al modelului e ignorat.
+  - `usage.ts`:
+    - scrie în `ai_usage_logs` tokenii, costul estimat, versiunea de preț, durata, statusul și categoria erorii;
+    - verifică bugetul pe 24h prin `ai_budget_status`;
+    - dacă datele de buget nu sunt disponibile, nu apelează providerul (fail closed).
+  - `openai.provider.ts`:
+    - Ordinea: buget → re-encodare a derivatului cu sharp (JPEG fără EXIF, maxim `AI_MAX_IMAGE_EDGE_PX`) → moderare → vision.
+    - Moderarea: dacă imaginea e marcată, rezultatul e `UNSAFE_CONTENT` și nu se mai face apelul de vision.
+    - Vision: Responses API cu `store:false` și `detail` low pentru pozele de festival.
+    - Erorile sunt mapate pe categoriile din contract.
+    - Retry-urile din SDK sunt dezactivate; le gestionează Inngest.
+- `services.imageValidation()` întoarce providerul OpenAI când `IMAGE_VALIDATION_PROVIDER=openai`. Validarea env-ului cere atunci cheia și modelul.
+- Documentație: `docs/AI_VISION_ENGINE.md`, `docs/AI_VISION_EVALUATION.md` (fără rezultate: evaluarea reală nu a rulat încă), `docs/DEVELOPER_2_TASKS.md`.
+
+### Rezultate verificări
+
+| Verificare                | Rezultat                                                               |
+| ------------------------- | ---------------------------------------------------------------------- |
+| unit `ai-vision`          | 15/15 PASS (client fals, fără rețea)                                   |
+| `pnpm test` (unit total)  | **60/60 PASS**                                                         |
+| `pnpm typecheck` / `lint` | OK                                                                     |
+| Apel real OpenAI          | **neefectuat**: lipsesc `OPENAI_API_KEY` și modelul (le pune owner-ul) |
+
+---
+
+## 2026-12-10 — Dev 2: branduri, challenge-uri, submisii, recompense, analytics
+
+### Ce am făcut
+
+- **Migrații noi (doar local; NU sunt pe staging):**
+  - `20261210142643_challenge_management.sql`:
+    - `create_challenge`: creare atomică a challenge-ului împreună cu versiunea 1;
+    - `update_challenge`: slug-ul se poate schimba doar în DRAFT;
+    - `set_challenge_rules`: o versiune nepublicată se editează pe loc; o versiune publicată rămâne neschimbată și se creează o versiune nouă, deja blocată;
+    - zonele și asset-urile referite sunt validate în scope-ul festivalului și al brandului.
+  - `20261210143739_brand_analytics.sql`:
+    - `brand_challenge_stats` și `challenge_daily_stats` întorc doar agregate;
+    - le pot apela membrii brandului sau organizatorul festivalului; oricine altcineva primește P0002, deci 404.
+- **Module noi:**
+  - `brands`:
+    - acces pe roluri: OWNER > MANAGER > STAFF, plus organizatorul festivalului;
+    - asset-urile sunt verificate real la încărcare (magic bytes, limite) și devin READY sau REJECTED;
+    - membrii brandului și invitațiile lor;
+    - zonele brandului.
+  - `challenges`:
+    - schema de reguli v1 (8 tipuri) și constrângerile template-urilor;
+    - evaluator pur pentru reguli: zonă, fereastră de timp în fusul orar al festivalului, politica GPS, AI, moderare;
+    - pipeline-ul de procesare, review-ul manual și galeria pentru sponsor.
+  - `rewards`:
+    - codurile sunt derivate prin HMAC din id-ul alocării și **nu se stochează** (ADR-011);
+    - răscumpărarea e atomică și are rate limit separat pentru eșecuri.
+  - `brand-analytics`: overview, serie zilnică, export CSV protejat la formula injection, export ZIP (cu `fflate`, adăugat ca dependență).
+- **Job-uri Inngest:**
+  - `challenge.process_submission`: 5 încercări, concurență 1 per submisie;
+  - `challenge-maintenance`: cron la 5 minute, care pornește/oprește challenge-urile programate și expiră codurile;
+  - `brand.export`.
+- **Infrastructură:**
+  - accesoriile `metadata()` și `geo()` în composition root, prin care Dev 2 folosește contractele partajate și nu importă direct modulele Dev 1;
+  - coduri de eroare noi: `CHALLENGE_NOT_ACTIVE`, `PARTICIPATION_LIMIT_REACHED`, `REWARD_ALREADY_RECEIVED`, `ELIGIBILITY_DECLARATION_REQUIRED`, `INVALID_REWARD_CODE`, `REWARD_ALREADY_REDEEMED`, `REWARD_CODE_EXPIRED`, `REWARD_CODE_REVOKED`, `CHALLENGE_NOT_READY`;
+  - variabila de mediu `CHALLENGE_TERMS_VERSION` (default `2026-12`).
+- **34 de rute noi**, toate în `API_CONTRACTS.md`.
+- **Documentație:** `CHALLENGE_ENGINE.md`, `REWARD_ENGINE.md`, ADR-008..013.
+
+### Decizie luată singur (de confirmat cu owner-ul)
+
+- **ADR-012:** submisiile incerte le verifică **organizatorii festivalului**, nu brandul.
+  - Brandul vede doar poze aprobate, numai cu consimțământul autorului, plus agregate.
+  - Motiv: brandul e parte interesată, iar RLS-ul existent deja ascunde submisiile neaprobate de brand.
+
+### Rezultate verificări
+
+| Verificare                                 | Rezultat                                        |
+| ------------------------------------------ | ----------------------------------------------- |
+| integrare `brands-challenges`              | **16/16 PASS** — vezi detaliile de mai jos      |
+| `pnpm test:integration` (tot)              | **48/48 PASS**                                  |
+| `pnpm test` (unit)                         | **70/70 PASS** (+10 rule engine, coduri, CSV)   |
+| `pnpm db:test` (pgTAP)                     | **87/87 PASS** (+20 în `004_brands_challenges`) |
+| `pnpm db:lint`                             | No schema errors found                          |
+| `pnpm typecheck` / `lint` / `format:check` | OK                                              |
+| `pnpm build`                               | OK (toate rutele Dev 2 apar în build)           |
+
+Ce acoperă testul de integrare `brands-challenges`:
+
+- un brand → un owner invitat → un asset READY și un asset REJECTED;
+- reguli validate față de template;
+- versiunea 2 apare după publicare;
+- listare publică;
+- o submisie aprobată primește recompensa;
+- o submisie în afara zonei e respinsă fără niciun apel AI;
+- o imagine reutilizată e respinsă ca duplicat;
+- review manual → OUT_OF_STOCK;
+- codul se răscumpără o singură dată;
+- galeria sponsorului și retragerea consimțământului;
+- analytics;
+- CSV cu `'=` neutralizat.
+
+pgTAP `004` acoperă:
+
+- autorizarea funcțiilor RPC;
+- imutabilitatea versiunilor, inclusiv pentru service role;
+- stocul, care nu poate deveni negativ;
+- alocarea idempotentă.
+
+---
+
+## 2026-12-10 — Colecția Postman pentru testul cap-coadă
+
+- `scripts/postman-collection.ts` generează colecția: 8 foldere, 81 de request-uri.
+  - Testele salvează automat token-urile și id-urile.
+  - Procesarea asincronă e urmărită prin polling, cu `setNextRequest`.
+  - Request-urile condiționale folosesc `skipRequest`.
+- `scripts/postman-images.ts` generează imaginile de test cu EXIF sintetic (GPS în zonele create de colecție și ora curentă).
+  - Acceptă și o poză proprie (`--photo`), pe care o re-encodează fără metadatele originale.
+- Scripturi noi: `postman:build`, `postman:images` și `dev:staging` (API local cu `.env.staging`).
+- `postman/images/` e adăugat în `.gitignore`.
+- Instrucțiunile sunt în `postman/README.md`.
+- Am încercat să rulez colecția automat cu newman pe stack-ul local. Rularea a fost **blocată de permisiuni**, pentru că descărca un pachet extern. Așadar **colecția NU a fost încă rulată**; doar API-ul local și Inngest au pornit corect (health 200, sync 200).
+
+---
+
+## 2026-12-10 — Staging și GitHub (cu acordul owner-ului)
+
+- Am aplicat pe staging (`sujmhdbfstbtcrmswlfb`) **10 migrații**, de la `20261210130000` la `20261210143739`, fără seed.
+  - Întâi un dry run, apoi `db push --yes`.
+  - `migration list`: 0 migrații în așteptare.
+  - `db lint --remote`: No schema errors found.
+- Am verificat ce pleacă pe GitHub înainte de push:
+  - scanarea de secrete pe diff-ul de trimis nu a găsit chei reale; singurele potriviri sunt placeholder-e;
+  - nu pleacă niciun fișier `.env` cu valori și nici `seed.sql`.
+- Push pe `main`: `0ed803c..1b51b88` (8 commit-uri).
+
+---
+
+## 2026-12-11 — Challenge automat și căutare facială privată
+
+- Am adăugat regula obligatorie `product_held`, care cere produs corespondent cu referință, zonă și interval de captură. Pentru această versiune, GPS este obligatoriu. Dovezile incerte primesc respingere cu `RETAKE_PHOTO`, iar erorile providerului folosesc retry și stare tehnică de eșec. Ruta de review respinge suprascrierea verdictului automat. Recompensa aprobată și încă neevaluată își reia alocarea la retry.
+- Pozele obișnuite pot folosi moderare fără Vision generativ prin `FESTIVAL_PHOTO_VISION_ENABLED=false`. Bugetul plătit numără operațiile `VISUAL_VALIDATION`.
+- Căutarea facială are creare de sesiune cu consimțământ și upload semnat, finalizare, status, rezultate paginate și retragere. Joburile implementează indexarea eligibilă, potrivirea și curățarea. Migrația introduce pgvector, eligibilitatea explicită și funcții server-side. Rezultatele verifică aprobarea și eligibilitatea la fiecare citire.
+- Provider OpenCV prin proces Python cu timeout, YuNet și SFace, plus provider sintetic determinist. Dependențele Python sunt în `scripts/face-requirements.txt`. Modelele au fost descărcate doar în /tmp. Smoke test cu o imagine sintetică goală a returnat `{"count": 0, "vectors": []}`. Pragul pe fețe reale nu a fost evaluat.
+- Verificări locale efective: build Next reușit, 73/73 teste unitare, 49/49 teste integrare, inclusiv testul nou pentru potrivire, izolare și retragere, 93/93 verificări pgTAP, DB lint fără erori. Mediul local Supabase a fost pornit cu Docker. `.env.local` conține numai cheile stack-ului local și este ignorat de Git.
+- Apelurile OpenAI reale, calibrarea pe date biometrice autorizate și migrarea pe staging rămân de verificat. Nu s-au efectuat push sau deploy. Linkul Notion original returnează în continuare `object_not_found`.
+
+## 2026-12-11 — Corecții după audit și verificarea pilotului
+
+- Cererea owner-ului de executare a planului acoperă corecțiile challenge/vision și galeria în același checkout. Am păstrat backend-ul și API-urile existente.
+- Challenge: o singură regulă de produs ținut, referințe READY pentru produsul configurat, revendicare atomică a hashului înaintea inferenței, reconcilierea recompenselor aprobate dar nealocate, refuzul providerului mock în afara mediului local. Bugetul Vision rezervă atomic fiecare încercare înaintea apelului. Reîncercările eșuate consumă din plafonul de cereri.
+- Galerie: endpoint organizer PUT discovery cu confirmarea drepturilor și listă explicită de până la 100 de participanți autorizați per poză. Potrivirea singură nu autorizează URL-ul. Endpointul programează indexarea, iar mentenanța reia erorile și schimbările de model. Statusul căutării expune pendingPhotos. Retragerea consimțământului și a rezultatelor este atomică. O coadă privată de cleanup păstrează ștergerea fizică după eliminarea sesiunii sau a contului. Am documentat politica pilotului în ADR-014.
+- Migrațiile noi au fost aplicate exclusiv pe stack-ul Supabase local. Tipurile DB sunt regenerate. Testele folosesc date sintetice.
+- Rezultate reale: pnpm check trece (typecheck, ESLint, Prettier, 74 teste unitare). pnpm test:integration trece cu 50/50 teste, inclusiv challenge automat cu upload semnat, premiu, retry, incertitudine, blocare review și concurență la revendicarea imaginii. Galeria testează controlul organizer, PUT semnat selfie, workerul de indexare, filtrarea audienței, retragerea și coada de cleanup. pnpm db:test trece cu 105/105 verificări. pnpm db:lint raportează No schema errors found. pnpm build reușește; emite avertismentul pentru package-lock din directorul părinte și mesaje Couldn't load fs/zlib la colectarea paginilor. Procesarea metadata este acoperită de testele de integrare.
+- Cheia furnizată este salvată exclusiv în .env.local ignorat de Git, cu permisiuni 0600. GET models confirmă autentificarea, iar gpt-4.1-mini este disponibil și configurat local. Moderation pe imagine sintetică goală a reușit. Responses pentru verificarea produsului a întors HTTP 429; diagnosticul direct confirmă code=credit_balance_exhausted, type=insufficient_quota. Evaluarea Vision reală rămâne blocată de soldul proiectului OpenAI. Providerul simulat rămâne activ în dezvoltarea locală.
+- OpenCV real cu modelele din /tmp a returnat detectedFaces=0, returnedVectors=0 pentru imaginea sintetică goală. Potrivirea pe persoane reale și calibrarea pe date autorizate rămân nevalidate. Feature flag-ul facial rămâne oprit local până la alegerea setului de test autorizat.
+- git diff --check este curat. Scanarea fișierelor versionabile nu a găsit chei sk-proj sau sb_secret. Bytecode-ul Python este ignorat. Planul rămâne în afara repo-ului. Nu s-au efectuat commit, push sau deploy.
+
+## 2026-12-11 — Pregătire commit și push autorizate de owner
+
+- Owner-ul a cerut explicit commit și push pe GitHub pentru modificările backend verificate. Ramura curentă este main, remote origin este Andrei1109/FestivalLens. git diff --check este curat, .env.local este ignorat, iar scanarea fișierelor versionabile nu a găsit chei private sau secrete OpenAI/Supabase. Sunt incluse implementarea, migrațiile, testele și documentația aferentă.
+
+---
+
+## 2026-12-11 — Pull, migrații pe staging, pregătirea testului Postman pe cloud
+
+- `git pull` a adus `3bce796`. Singurul conflict a fost în `docs/WORKLOG.md`; am păstrat ambele intrări. Merge commit local `29174b1`, fără push. După merge: typecheck și lint trec, `pnpm test` 74/74.
+- La cererea owner-ului, testarea se face direct pe Supabase cloud (staging `sujmhdbfstbtcrmswlfb`), fără Supabase local.
+- Dry run, apoi `supabase db push --remote --yes`, cu acordul owner-ului: aplicate `20261211120000`, `20261211130000`, `20261211131000`, `20261211132000`, fără seed. `migration list --remote`: local = remote. `db lint --remote` raportează doar funcții din extensia PostGIS (schema `extensions`), nimic din `public`/`private`. Migrațiile conțin `delete` doar în corpul funcțiilor de curățare, nu la aplicare.
+- Pe staging am creat contul de test `superadmin.staging@example.com` (email confirmat prin Admin API, `is_platform_admin = true`). Parola e generată aleator și salvată doar în `.env.staging` (`POSTMAN_SUPERADMIN_EMAIL` / `POSTMAN_SUPERADMIN_PASSWORD`), ignorat de Git.
+- OpenAI: owner-ul a furnizat o cheie nouă, salvată doar în `.env.staging`, împreună cu `OPENAI_VISION_MODEL=gpt-4.1-mini` și `IMAGE_VALIDATION_PROVIDER=openai`. Primul apel: `model lookup 200`, `responses 429 credit_balance_exhausted` (sold -1,26 USD). După ce owner-ul a cumpărat credit: `responses 200 OK`.
+- `pnpm dev:staging` pica cu `--env-file= is not allowed in NODE_OPTIONS`, pentru că Next transmite execArgv prin NODE_OPTIONS. L-am înlocuit cu `scripts/dev-staging.mjs`, care încarcă `.env.staging` cu `process.loadEnvFile` și pornește `next dev`. Rezultat: `GET /api/v1/health` 200, log `env: staging`. Serverul Inngest dev rulează; `PUT /api/inngest` → `Successfully registered`.
+- Colecția Postman a fost regenerată (8 foldere, 81 request-uri), iar imaginile sintetice au fost generate.
+- Owner-ul a dezactivat „Confirm email”. `/auth/v1/settings` raporta încă `mailer_autoconfirm: false` imediat după salvare.
+- Rularea colecției cu newman (credențiale super admin citite din `.env.staging` în fișierul de environment) a fost refuzată de clasificatorul de permisiuni Claude Code. Colecția **nu a fost rulată** de agent. Rularea rămâne la owner.
+- La cererea owner-ului am adăugat `pnpm postman:run` (`scripts/postman-run.mjs`). Scriptul verifică `/health`, regenerează imaginile și rulează colecția cu newman. Scrie `postman/runs/<timestamp>/responses.log` (fiecare request, răspuns și test) și `summary.txt`. Parolele, token-urile și URL-urile semnate sunt mascate. Fișierul temporar de environment și raportul brut newman sunt șterse. `postman/runs/` este ignorat de Git. Lint și format trec. Scriptul nu a fost încă rulat.
+- Prima rulare `pnpm postman:run` (owner, 2026-12-11T14-48-18Z): 78 request-uri, toate cu eroare de request, 0/73 aserțiuni, 6 s. Cauza: generatorul scria URL-urile ca `{ raw }`. Aplicația Postman reparsează `raw`, dar newman construiește URL-ul din `host`/`path`, deci a trimis totul la `/`. Fix în `scripts/postman-collection.ts`: URL-ul e scris ca string. Colecția a fost regenerată. Logul afișează acum și codul erorii când newman nu dă un mesaj. Typecheck, lint și format trec.
+- A doua rulare `pnpm postman:run` (owner, 2026-12-11T16-57-12Z, staging, OpenAI real `gpt-4.1-mini`): 89 de execuții (inclusiv polling), 0 request-uri eșuate la nivel de rețea, 79 de aserțiuni, din care 7 picate, 150 s.
+  - Cele 7 eșecuri au aceeași cauză: colecția prelua `b.id` după `POST /festivals/{id}/artists`, dar răspunsul are `artistId`. Efecte în cascadă: performance 422 (artistId invalid), invitație artist 422, accept 422 (token lipsă), `performances/null/photos` 404, trei endpointuri artist 403 („not linked to an artist profile”). Fix: `set("artistId", "b.artistId")`. Celelalte capturi au fost verificate față de răspunsurile reale.
+  - Poza 1 (la scenă): `COMPLETED / APPROVED`, toate verificările PASS (FILE, DUPLICATE, LOCATION, TIMESTAMP, AI_MODERATION, AI_CONTENT).
+  - Poza 2 (în afara festivalului): `REJECTED`, `OUTSIDE_FESTIVAL_ZONE`, fără apel AI.
+  - Submission challenge (imagine sintetică, la booth), evaluată cu AI real: moderare `SAFE`, zonă `INSIDE_ZONE`, timp `IN_TIME_WINDOW`, logo opțional `LOGO_NOT_VISIBLE`, scenă obligatorie `NOT_A_FESTIVAL_SCENE` → `REJECTED`, fără premiu. Rezultat corect pentru o imagine sintetică. Fluxul premiu/redeem și galeria sponsor nu au fost exercitate pozitiv în această rulare.
+  - Fan 2 (în afara zonei): `REJECTED / OUTSIDE_ZONE`, regulile vizuale `SKIPPED` (fără apel AI).
+  - Exportul CSV: `READY`, `itemCount 1`, URL semnat. Analytics organizer și brand: 200.
+- A treia rulare `pnpm postman:run` (owner, 2026-12-11T17-02-26Z, staging, OpenAI real): 85 de execuții, 0 erori de request, **79/79 aserțiuni trec**, 59 s. Portalul artistului funcționează după fix: performance 201, accept invitație ARTIST, `performances/{id}/photos` cu 1 poză, favorite 201, publish 201, download 200. Verdictele AI sunt aceleași ca în rularea 2: poza 1 APPROVED, submission sintetic REJECTED (`NOT_A_FESTIVAL_SCENE`), fan 2 `OUTSIDE_ZONE` fără apel AI. Alocarea și redeem-ul premiului și galeria sponsor rămân neexercitate pozitiv, pentru că imaginile sunt sintetice și nu primesc aprobare vizuală.
+- Owner-ul a furnizat o imagine generată cu AI: concert noaptea, mână care ține o doză cu logo-ul fictiv „Fruvivo”, oameni doar din spate, fără fețe identificabile. Fișierul era în `public/`, care nu e ignorat de Git și e servit de Next. L-am mutat în `postman/source/fruvivo-festival.png`, iar `postman/source/` a fost adăugat în `.gitignore`. Logo-ul a fost decupat de pe doză în `postman/source/fruvivo-logo.png`. `pnpm postman:images --photo ... --logo ...` a generat imaginile. Verificare EXIF pe `challenge-photo.jpg`: GPS 44.4225, 26.1025 (booth) și ora curentă.
+- A patra rulare `pnpm postman:run --skip-images` (owner, 2026-12-11T17-12-41Z, staging, OpenAI real, imaginea Fruvivo): 104 execuții, 0 erori de request, **82/82 aserțiuni**, 109 s. Primul flux complet pozitiv:
+  - Poza de festival APPROVED, toate cele 6 verificări PASS.
+  - Submission challenge: moderare `SAFE`, `INSIDE_ZONE`, `IN_TIME_WINDOW`, scenă `FESTIVAL_SCENE_DETECTED` → **APPROVED**, recompensă **ALLOCATED**.
+  - Cod de premiu alocat, redeem 200 `REDEEMED`. Al doilea redeem cu același cod → 409 `REWARD_ALREADY_REDEEMED`.
+  - Galeria sponsorului conține submission-ul aprobat, cu thumbnail și preview semnate.
+  - Analytics brand: 2 submisii, 1 aprobată, 1 respinsă, 1 alocată, 1 folosită. Export CSV `READY`.
+  - Fan 2 `OUTSIDE_ZONE`, fără apel AI.
+- Logo-ul opțional a primit `LOGO_NOT_VISIBLE`. Cauza: colecția crea brandul „Fizzy” și cerea logo-ul „Fizzy”, iar imaginea arată „Fruvivo”. Verdictul AI e corect, iar datele de test erau inconsecvente. Fix: variabila de environment `brandName` (implicit „Fizzy”) e folosită în numele brandului, în challenge, în regula `required_logo` și la locul de redeem. `pnpm postman:run --brand <nume>` o setează. Logul mascează acum și codurile de premiu (`****-****-****-XXXX`). Typecheck, lint și format trec.
+- A cincea rulare `pnpm postman:run --skip-images --brand Fruvivo` (owner, 2026-12-11T17-18-12Z, staging, OpenAI real): 88 de execuții, **82/82 aserțiuni**, 64 s. Toate regulile challenge-ului trec: `SAFE`, `INSIDE_ZONE`, `LOGO_VISIBLE`, `FESTIVAL_SCENE_VISIBLE`, `IN_TIME_WINDOW` → APPROVED, ALLOCATED, REDEEMED, al doilea redeem 409. Galeria sponsor are 1 poză. Analytics: 2 submisii, 1 aprobată, 1 alocată, 1 folosită. Codul de premiu apare mascat în log.
+- `ai_usage_logs` pe staging, 2026-12-11: 8 MODERATION SUCCEEDED, 4 VISUAL_VALIDATION `gpt-4.1-mini` SUCCEEDED (9799 unități input, 442 output în total) și 1 MODERATION FAILED `unavailable` la 17:13:30Z. Jobul a reluat apelul și rularea 4 a reușit. `estimated_cost` este 0 pentru că `AI_PRICE_INPUT_PER_MTOK` și `AI_PRICE_OUTPUT_PER_MTOK` sunt 0 în `.env.staging`. Prețurile trebuie completate de owner din pagina de prețuri OpenAI, ca bugetul să fie calculat real.
+
+## 2026-12-11 — Rezumat: test end-to-end Postman pe staging
+
+**Mediu:** API local (`pnpm dev:staging`) conectat la Supabase staging `sujmhdbfstbtcrmswlfb`, cu cele 4 migrații din 2026-12-11 aplicate. Joburi prin Inngest dev server. AI real: OpenAI `gpt-4.1-mini` (Vision) și `omni-moderation-latest`. Rulare cu `pnpm postman:run`, rezultatele sunt în `postman/runs/<timestamp>/` (ignorat de Git).
+
+| #   | Rulare (UTC) | Imagini                    | Execuții | Aserțiuni | Durată | Observații                                                                                             |
+| --- | ------------ | -------------------------- | -------- | --------- | ------ | ------------------------------------------------------------------------------------------------------ |
+| 1   | 14:48:18     | sintetice                  | 78       | 0/73      | 6 s    | Bug colecție: URL-uri `{ raw }`, ignorate de newman. Reparat.                                          |
+| 2   | 16:57:12     | sintetice                  | 89       | 72/79     | 150 s  | Captură greșită `artistId` (7 eșecuri în cascadă). Reparat.                                            |
+| 3   | 17:02:26     | sintetice                  | 85       | 79/79     | 59 s   | Challenge respins corect de AI: `NOT_A_FESTIVAL_SCENE`.                                                |
+| 4   | 17:12:41     | Fruvivo (AI-generată)      | 104      | 82/82     | 109 s  | Challenge APPROVED. Logo `LOGO_NOT_VISIBLE`, pentru că brandul de test era „Fizzy”. Adăugat `--brand`. |
+| 5   | 17:18:12     | Fruvivo, `--brand Fruvivo` | 88       | **82/82** | 64 s   | Toate regulile PASS, flux complet.                                                                     |
+
+**Acoperit end-to-end în rularea 5:**
+
+- Conturi: înregistrare și login pentru super admin, organizator, artist, brand și 2 fani.
+- Festival: creare de către super admin, zone, scenă, artist, reprezentație, publicare, pagină publică, QR.
+- Invitații și membri: artist și brand.
+- Poze invitați: sesiune guest, upload semnat în 2 poze, procesare asincronă.
+  - Poza 1 APPROVED (FILE, DUPLICATE, LOCATION, TIMESTAMP, AI_MODERATION, AI_CONTENT).
+  - Poza 2 REJECTED cu `OUTSIDE_FESTIVAL_ZONE`, fără apel AI.
+  - Coadă de moderare, aprobare, galerie organizer și download semnat.
+- Portal artist: reprezentațiile mele, poze din reprezentație, favorite, publish, download.
+- Brand: creare, zone, invitație owner, logo (upload și validare), template-uri, challenge cu reguli, recompensă, activare, listă publică.
+- Challenge cu AI real:
+  - Fan 1: `SAFE`, `INSIDE_ZONE`, `LOGO_VISIBLE`, `FESTIVAL_SCENE_VISIBLE`, `IN_TIME_WINDOW` → APPROVED, ALLOCATED.
+  - Redeem 200 `REDEEMED`; al doilea redeem 409 `REWARD_ALREADY_REDEEMED`.
+  - Fan 2: `OUTSIDE_ZONE` → REJECTED, regulile vizuale SKIPPED (fără cost AI).
+- Galerie sponsor: 1 poză aprobată.
+- Analytics organizer (overview, stats, activity, challenges) și brand (totals, daily).
+- Export CSV `READY` cu URL semnat.
+
+**Respingeri corecte verificate:** imagine sintetică → `NOT_A_FESTIVAL_SCENE`. Logo „Fizzy” cerut pe o doză „Fruvivo” → `LOGO_NOT_VISIBLE`.
+
+**Consum AI pe 2026-12-11 (`ai_usage_logs`):** 4 VISUAL_VALIDATION (9799 unități input, 442 output) și 8 MODERATION reușite. O moderare a eșuat cu `unavailable` și a fost reluată automat. `estimated_cost` = 0 pentru că prețurile `AI_PRICE_*` din `.env.staging` sunt 0.
+
+**Neacoperit:** căutarea facială (flag oprit, provider OpenCV neconfigurat pe staging). Testele de integrare și pgTAP pentru codul din `3bce796` nu au putut rula: Supabase local are nevoie de Docker, care nu era pornit.
+
+## 2026-12-11 — Pregătire test recunoaștere facială (OpenCV) pe staging
+
+- Mediu Python separat `.venv-face/` (Python 3.12.10), instalat din `scripts/face-requirements.txt`: `cv2 5.1.0`, `numpy 2.5.5`; `FaceDetectorYN` și `FaceRecognizerSF` disponibile. Modelele publice OpenCV Zoo sunt descărcate în `models/face/`:
+  - `face_detection_yunet_2023mar.onnx`, sha256 `8f2383e4…52fa4`;
+  - `face_recognition_sface_2021dec.onnx`, sha256 `0ba9fbfa…e79`.
+  - `.venv-face/` și `models/` sunt adăugate în `.gitignore`.
+- Smoke test `scripts/face-embeddings.py` pe imaginea Fruvivo (oameni din spate): `{"count": 0, "vectors": []}`. Același apel simulat ca în server (`execFile`, env doar PATH și NODE_ENV) funcționează. Avertismentele OpenCV merg pe stderr, pe care providerul îl ignoră.
+- `.env.staging`:
+  - `FEATURE_FACE_SEARCH_ENABLED=true`, `FACE_PROVIDER=opencv`;
+  - `FACE_PYTHON`, `FACE_YUNET_MODEL`, `FACE_SFACE_MODEL` cu căi absolute;
+  - `FACE_MODEL_VERSION=yunet-2023mar+sface-2021dec`;
+  - `FACE_MATCH_THRESHOLD` coborât de la 0.9 la 0.5, minimul permis de schema env.
+- Pragul compară similaritatea cosinus (`1 - <=>`). Exemplul oficial OpenCV pentru SFace folosește 0.363. La 0.9 practic doar imagini aproape identice ar ieși potrivire. 0.5 este o valoare de test pentru staging. Pragul de producție necesită calibrare pe date autorizate și decizia owner-ului.
+- Colecția Postman are folderul nou `08 Face search (optional)` (9 foldere, 100 request-uri), rulat doar cu `pnpm postman:run --face`. Pașii:
+  1. Upload de 2 poze (cu persoana și fără ea), procesare, aprobare.
+  2. Discovery pentru ambele, cu audience `user:<fan>`.
+  3. Creare search cu consimțământ, așteptare indexare (`pendingPhotos = 0`), upload selfie, complete, poll.
+  4. Rezultate: conține poza cu persoana, nu conține poza fără ea.
+  5. Fan 2 primește 404. Retragere consimțământ 204, apoi 404.
+- `pnpm postman:images` are opțiunile `--face-with`, `--face-without` și `--selfie`. Typecheck, lint și format trec.
+- La repornirea API-ului, `TaskStop` a lăsat orfan procesul `next dev` pornit de lansator (PID 25688/26592, port 3000). L-am oprit după verificarea liniei de comandă.
+- Owner-ul a generat cu AI 4 imagini de test, salvate inițial în `public/`. Le-am mutat în `postman/source/` (ignorat de Git):
+  - `face-selfie-a.png`: bărbat, selfie frontal;
+  - `face-with-a.png`: același bărbat la festival;
+  - `face-without-b1.png`, `face-without-b2.png`: o femeie la festival.
+  - Nu sunt persoane reale.
+- **Bug găsit în `scripts/face-embeddings.py`:** YuNet ratează fețele mari la rezoluție completă. Pe selfie, scorul a fost 0.87 la 1122 px (sub pragul 0.9), deci `faces=0`. Același selfie a avut scorul 0.94 la 640 px și 0.95 la 320 px. Orice selfie de aproape ar fi primit `INVALID_SELFIE`.
+  - Fix: detecția rulează la rezoluția de intrare (fețe mici) și pe o copie cu latura maximă de 640 px (fețe mari). Cutiile sunt readuse la coordonatele de intrare, iar duplicatele eliminate prin IoU ≥ 0.3. Embedding-urile se calculează pe imaginea completă.
+- Verificare locală cu pipeline-ul serverului (sharp la 1600 px JPEG, apoi scriptul Python), după fix:
+  - selfie: 1 față, valid;
+  - A la festival: similaritate **0.829**;
+  - B1: **0.174**;
+  - B2: **0.217**;
+  - Fruvivo: 0 fețe.
+  - După re-encodarea `postman:images`: selfie valid, cu persoana 0.805, fără persoana 0.131.
+  - Pragul vechi 0.9 ar fi ratat chiar și potrivirea corectă. Valoarea de staging 0.5 separă clar cele două cazuri.
+- **Rulare E2E cu recunoaștere facială** (`pnpm postman:run --skip-images --brand Fruvivo --face`, owner, 2026-12-11T20-34-22Z, staging, OpenAI real și OpenCV local): 109 execuții, 0 erori de request, **103/103 aserțiuni**, 145 s. Folderul 08:
+  - Upload și procesare: ambele poze APPROVED, toate cele 6 verificări PASS.
+  - Aprobare organizer 200. Discovery cu audience `user:<fan>` 200 pentru ambele.
+  - Search creat 201 (`AWAITING_SELFIE`); indexare cu `pendingPhotos = 0`; selfie PUT 200; complete 202; status `COMPLETED`.
+  - **Rezultate: doar poza cu persoana A** (`c8402f0e…`). Poza cu persoana B (`5c1cf8de…`) nu apare.
+  - Fan 2 GET search → 404. DELETE (retragere consimțământ) → 204. Rezultatele după retragere → 404.
+  - În challenge, cu aceleași imagini Fruvivo, toate regulile au trecut.
+- Verificare read-only în DB staging: ambele poze `face_index_status = INDEXED`, câte o intrare `face_index_entries` (`opencv`, `yunet-2023mar+sface-2021dec`). Sesiunea are `status = DELETED` și `selfie_deleted_at` setat. `face_search_results` este gol după retragere. În `selfies-temp` nu mai există obiecte pentru sesiune.
+- Rămân de făcut: calibrarea pragului de producție pe un set autorizat mai mare (staging folosește 0.5, exemplul OpenCV folosește 0.363, iar schema env impune minimum 0.5) și teste automate pentru `scripts/face-embeddings.py`.
+
+## 2026-12-12 — Prompt complet al proiectului
+
+- La cererea owner-ului am creat `PROJECT_PROMPT.txt` în rădăcina repo-ului, în engleză, conform convenției pentru documentație. E un prompt detaliat pentru un agent sau un developer nou și cuprinde:
+  - rolul și regulile de lucru, produsul, deciziile owner-ului (ADR-001..014) și stack-ul cu versiuni;
+  - structura repo-ului, convențiile, cele 16 migrații și bucket-urile;
+  - toate modulele și catalogul complet de endpointuri (90 de fișiere de rută);
+  - job-urile Inngest, variabilele de mediu (doar numele), mediile local și staging, comenzile;
+  - rezultatele reale ale testelor (rulările E2E 1–6, ultima 103/103) și lucrul rămas.
+- Datele au fost verificate în repo: `find` pe rute, `grep` pe ADR-uri, job-uri, `.env.example`, `package.json` și tabelele de taskuri. Scanarea fișierului nu găsește chei sau parole. Observație: tabelul Phase 5 din `BACKEND_TASKS.md` arată FACE-02..11 ca TODO, deși secțiunea din 2026-12-11 le are IN_PROGRESS și fluxul a trecut E2E. Inconsecvența e notată în prompt, iar tabelul rămâne de reconciliat.
+
+---
+
+## 2026-12-12 — Import în repo-ul nou FestivalLensAI
+
+- La cererea owner-ului, codul backend-ului FestivalLens existent a fost importat în `D:\Proiecte\FestivalLensAI`, cu un repo git nou (`Andrei1109/FestivalLensAI`). Primul commit este marcat explicit ca import de muncă preexistentă. Tot ce urmează după el este muncă nouă, cu date reale.
+- Au fost copiate 257 de fișiere: tot ce era urmărit de git, plus `PROJECT_PROMPT.txt`. Nu au fost copiate `.env.local`, `.env.staging`, imaginile de test, logurile Postman, modelele ONNX, mediul Python și `node_modules`.
+- Urmează conectarea la un proiect Supabase nou și la o cheie OpenAI nouă, puse de owner direct în fișierele `.env`.

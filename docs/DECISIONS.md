@@ -1,0 +1,115 @@
+# Architecture Decision Records
+
+Status values: Proposed · Accepted · Superseded. Newest last.
+
+---
+
+## ADR-001 — Background jobs run on Inngest
+
+- **Status:** Accepted (owner decision, 2026-12-10)
+- **Context:** The HTTP API is deployed on Vercel, so long-running image processing cannot run inside requests. We need durable jobs with retries, backoff, idempotency, timeouts and concurrency limits that survive restarts.
+- **Decision:** Use Inngest (managed) for durable execution. Locally we use the Inngest Dev Server (`pnpm jobs:dev`), which needs no credentials. Application code depends only on the `JobService` contract (`src/shared/contracts/jobs.ts`). Inngest functions are served from `/api/inngest`.
+- **Consequences:**
+  - No in-memory production queue. Retries, backoff, dedup (`idempotency`), concurrency and throttling are configured per function.
+  - Domain state such as `photos.processing_status` stays in Postgres, so status queries never depend on the vendor.
+  - Staging/production need Inngest environments and keys: **BLOCKED** until an account is configured.
+  - Function step limits and timeouts must be checked against Inngest's plan limits before production.
+  - Vendor lock-in is limited by the `JobService` interface.
+- **Alternatives considered:** Postgres queue + separate worker (more infrastructure to run), Trigger.dev.
+
+## ADR-002 — Festival creation is a trusted operation; platform admin flag is DB-only
+
+- **Status:** Accepted (owner decision, 2026-12-10)
+- **Context:** The owner requires that festivals are created only from the database, or by a super admin account, together with their organizer. The brief asks for an ADR before introducing any platform-level role.
+- **Decision:**
+  - `profiles.is_platform_admin` is a boolean that can be set **only** from the database (service role / SQL). There is no column grant for `authenticated`, and no API endpoint changes it.
+  - `public.admin_create_festival(...)` (SECURITY DEFINER) creates the festival and its first `ORGANIZER` membership atomically, and writes an audit event. It runs only for operators (no JWT, e.g. SQL console/service role) or platform admins.
+  - Every other permission remains festival-scoped (`festival_memberships`).
+- **Consequences:** No self-service festival creation. The platform admin flag grants festival creation plus read visibility. It does not bypass the biometric feature flag or legal restrictions.
+
+## ADR-003 — TypeScript 6.0.x instead of 7.x
+
+- **Status:** Accepted
+- **Context:** TypeScript 7.0.2 (native port) is the latest version, but `typescript-eslint@8.75.0` and `eslint-config-next@16.5.1` declare peer `typescript >=4.8.4 <6.1.0`.
+- **Decision:** Pin TypeScript 6.0.3. Path aliases without `baseUrl` (deprecated in TS 6).
+- **Consequences:** Revisit when typescript-eslint supports TS 7.
+
+## ADR-004 — Single repository, modular monolith shared with Developer 2
+
+- **Status:** Accepted (owner decision, 2026-12-10)
+- **Decision:** One Next.js project. Feature modules live in `src/modules/<domain>`. Developer 2 owns `src/modules/{brands,challenges,rewards,brand-analytics,ai-vision}`. Shared contracts live in `src/shared/contracts`. Migrations use timestamped filenames in one `supabase/migrations` folder.
+- **Consequences:** Contract changes are versioned in `docs/INTEGRATION_CONTRACTS.md`. Shared enum/table changes require coordination.
+
+## ADR-005 — Errors use RFC 9457 Problem Details
+
+- **Status:** Accepted
+- **Decision:** All error responses are `application/problem+json` with `type`, `title`, `status`, `detail`, plus extensions `code` (stable machine-readable), `requestId` and optional `errors[]` (field issues). Unknown errors become `INTERNAL_ERROR` without internal details.
+
+## ADR-006 — No ORM; SQL migrations + supabase-js + SQL functions
+
+- **Status:** Accepted
+- **Decision:** SQL migrations are the source of truth. Types are generated with `supabase gen types`. Data access uses `@supabase/supabase-js` with the caller's JWT, so RLS applies. Multi-step state transitions use SQL functions (transactional). The service-role client is used only on narrowly defined trusted paths (workers, admin workflows).
+- **Consequences:** No second schema definition to keep in sync. Complex transactions live in Postgres functions, which are tested with pgTAP.
+
+## ADR-007 — Consolidated photo data model (proposal)
+
+- **Status:** Proposed (applied when PHOTO-01 is implemented)
+- **Decision:** Several proposed entities from the brief are merged:
+  - `photo_metadata` is merged into `photos`. It is 1:1 and always read together; the metadata columns are typed.
+  - `processing_jobs` is not created. Inngest is the queue. Domain progress lives in `photos.processing_status` / `processing_stage` and `photo_validation_results`.
+  - `photo_access_grants` is not created. Access is derived from moderation status, the festival gallery visibility setting, publications, artist associations and search results. Share links get their own table, `photo_share_links`.
+  - Stage geometry lives in `festival_zones` (`kind = 'stage'`), referenced from `stages.zone_id`, so there is one geometry service.
+- **Consequences:** Fewer tables and joins. Each consolidation is documented in `docs/DATABASE.md`.
+
+## ADR-008 — Rate limiting in Postgres
+
+- **Status:** Accepted
+- **Decision:** Fixed-window counters live in `private.rate_limit_counters` and are read through `rate_limit_hit` (service role). This works across serverless instances without Redis. The limiter fails open if Postgres is unavailable, and the outage is logged.
+
+## ADR-009 — Gallery visibility
+
+- **Status:** Accepted (owner decision, 2026-12-10)
+- **Decision:** The festival gallery is visible to organizers and to artists (for photos matched to their performances). It is not public.
+
+## ADR-010 — Reward inventory on the reward row
+
+- **Status:** Accepted
+- **Decision:** `rewards.allocated_count` and `redeemed_count` change only inside `allocate_reward`, `redeem_reward` and `expire_reward_allocations`.
+  - These functions run under row locks with a conditional increment (`allocated_count < total_quantity`).
+  - A check constraint makes over-allocation impossible even if application code is wrong.
+  - Allocation is idempotent per submission.
+
+## ADR-011 — Reward codes are derived, never stored
+
+- **Status:** Accepted
+- **Decision:** The code is computed as `base32(HMAC(REWARD_CODE_SECRET, "code:" + allocationId))`: 16 chars, 80 bits.
+  - The database stores only `HMAC(secret, "hash:" + code)`, which is unique.
+  - The fan's wallet recomputes the code on demand.
+- **Consequences:**
+  - A database leak reveals no usable codes.
+  - Rotating the secret invalidates unredeemed codes.
+  - Codes of other brands look exactly like unknown codes to staff.
+
+## ADR-012 — Who reviews challenge submissions
+
+- **Status:** Accepted (assumption, can be changed by the owner)
+- **Decision:** Uncertain submissions are reviewed by **festival organizers**, at `/organizer/festivals/{id}/submissions`.
+  - Brands see only approved photos whose authors consented to sponsor access, and only aggregates otherwise.
+  - The reason: brands are a party with an interest in the outcome, and RLS already hides non-approved submissions from them.
+
+## ADR-013 — AI vision provider: OpenAI, deterministic final decision
+
+- **Status:** Accepted (owner decision: OpenAI)
+- **Decision:**
+  - The model returns per-rule outcomes with confidences. The final decision is recomputed in code from those outcomes and thresholds; the model's own verdict is ignored.
+  - Moderation runs first.
+  - Images sent to the provider are EXIF-free derivatives.
+  - Calls are budgeted and logged in `ai_usage_logs`.
+  - Details are in `docs/AI_VISION_ENGINE.md`.
+
+## ADR-014 — Pilot automatic challenges and discovery audience
+
+- **Status:** Implemented for the owner-requested backend pilot, 2026-12-11.
+- **Decision:** Challenges containing `product_held` require the configured product reference, zone and capture interval, and use automatic decisions. Uncertain evidence requests a retake. Provider failures remain technical failures. The submitting account receives the reward when someone in frame visibly holds the product. EXIF coordinates are evidence supplied by the uploaded file.
+- **Decision:** For the private pilot, organizers explicitly confirm collection rights and grant photo preview access to account or festival guest identifiers. A similarity match requires that explicit audience grant. This bounded pilot policy uses at most 100 viewers per photo. The audience can be replaced to revoke future signed URLs, while previously issued URLs expire at their original TTL.
+- **Limitations:** Real biometric evaluation requires authorized data. OpenCV model calibration and real OpenAI item validation remain launch gates. This policy does not verify that a selfie belongs to the account holder. Explicit preview grants bound the accessible collection.
