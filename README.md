@@ -1,5 +1,7 @@
 # FestivalLens AI
 
+**[FestivalLens AI presentation video (WeTransfer)](https://we.tl/t-xm1Ry1cmcNOEyfbR)**
+
 FestivalLens AI is a multi-tenant festival photo platform. Fans upload festival photos (validated by metadata, location, time and AI). Fans find their own photos, artists access photos of their performances, and organizers configure and monitor festivals.
 
 The Next.js app serves the Street Pink web UI and the versioned API from one origin.
