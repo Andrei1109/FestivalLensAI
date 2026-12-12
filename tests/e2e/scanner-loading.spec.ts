@@ -4,8 +4,8 @@ import type { Page } from "@playwright/test";
 type CameraWindow = Window & { cameraTracks?: MediaStreamTrack[]; allowCamera?: () => void };
 async function openCamera(page: Page, baseURL: string | undefined) {
   await page.goto(`${baseURL ?? ""}/f/festival-a/find-photos`);
-  await page.getByRole("checkbox").check();
-  await page.getByRole("button", { name: "Fă un selfie cu camera" }).click();
+  await page.getByRole("button", { name: "I agree, continue" }).click();
+  await expect(page).toHaveURL(/\/find-photos\/selfie$/);
 }
 async function rememberTracks(page: Page, late = false) {
   await page.addInitScript((delay) => {
@@ -20,6 +20,11 @@ async function rememberTracks(page: Page, late = false) {
       return stream;
     };
   }, late);
+}
+async function chooseUpload(page: Page, name: string) {
+  const chooser = page.waitForEvent("filechooser");
+  await page.locator("button", { hasText: name }).click();
+  expect((await chooser).isMultiple()).toBe(false);
 }
 async function stopped(page: Page) {
   await expect
@@ -65,26 +70,27 @@ for (const state of ["ready", "denied", "missing", "occupied", "blank", "late", 
         });
       }
       await openCamera(page, baseURL);
-      const capture = page.getByRole("button", { name: "Fotografiază și caută" });
+      const capture = page.getByRole("button", { name: "Take selfie" });
       if (state === "ready" || state === "disconnected") {
         await expect(capture).toBeEnabled({ timeout: 5000 });
         if (state === "disconnected") {
           await page.evaluate(() =>
             (window as CameraWindow).cameraTracks?.[0]?.dispatchEvent(new Event("ended")),
           );
-          await expect(page.getByText("Camera s-a deconectat. Poți încerca din nou.")).toBeVisible();
+          await expect(page.getByText("The camera was disconnected. Try again.")).toBeVisible();
           await stopped(page);
-          await page.getByRole("button", { name: "Repornește camera" }).click();
+          await page.getByRole("button", { name: "Try again" }).click();
           await expect(capture).toBeEnabled({ timeout: 5000 });
         }
-        await page.getByRole("button", { name: "Încarcă o fotografie" }).click();
+        await chooseUpload(page, "Upload instead");
         await stopped(page);
+        await expect(page.getByRole("button", { name: "Turn camera on" })).toBeEnabled();
       } else if (state === "late") {
         await expect
           .poll(() => page.evaluate(() => Boolean((window as CameraWindow).allowCamera)))
           .toBe(true);
         await expect(capture).toBeDisabled();
-        await page.getByRole("button", { name: "Încarcă o fotografie" }).click();
+        await chooseUpload(page, "Upload instead");
         await page.evaluate(() => (window as CameraWindow).allowCamera?.());
         await stopped(page);
       } else {
@@ -93,24 +99,24 @@ for (const state of ["ready", "denied", "missing", "occupied", "blank", "late", 
             .poll(() => page.evaluate(() => Boolean((window as CameraWindow).cameraTracks?.length)))
             .toBe(true);
           await page.clock.fastForward(5100);
-          await expect(page.getByText("Camera nu trimite imagine. Poți încerca din nou.")).toBeVisible();
+          await expect(page.getByText("The camera is not sending a picture. Try again.")).toBeVisible();
           await stopped(page);
         } else {
           await expect(
             page.getByText(
               state === "denied"
-                ? "Permite accesul la cameră în browser sau încarcă o fotografie."
+                ? "Allow camera access in your browser settings, then try again, or upload a selfie."
                 : state === "missing"
-                  ? "Nu am găsit o cameră. Încarcă o fotografie."
-                  : "Camera este folosită de altă aplicație. Închide aplicația și încearcă din nou.",
+                  ? "We couldn’t find a camera on this device. Upload a selfie instead."
+                  : "Another app is using the camera. Close it and try again.",
             ),
           ).toBeVisible();
         }
-        await expect(capture).toBeDisabled();
-        await expect(page.getByRole("button", { name: "Repornește camera" })).toBeVisible();
-        await page.getByRole("button", { name: "Încarcă o fotografie" }).click();
+        await expect(page.getByRole("heading", { name: "We can’t open your camera" })).toBeVisible();
+        await expect(capture).toHaveCount(0);
+        await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+        await chooseUpload(page, "Upload a selfie");
       }
-      await expect(page.getByLabel("Alege fotografia de referință")).toBeVisible();
       expect(modelRequests).toBe(0);
     } finally {
       await browser.close();
@@ -130,7 +136,7 @@ test("guest camera capture submits once and completes the real search pipeline",
       if (request.method() === "POST" && request.url().endsWith("/face-searches")) creates++;
     });
     await openCamera(page, baseURL);
-    const capture = page.getByRole("button", { name: "Fotografiază și caută" });
+    const capture = page.getByRole("button", { name: "Take selfie" });
     await expect(capture).toBeEnabled({ timeout: 5000 });
     const created = page.waitForRequest(
       (request) => request.method() === "POST" && request.url().endsWith("/face-searches"),
@@ -141,11 +147,14 @@ test("guest camera capture submits once and completes the real search pipeline",
     });
     expect(((await created).postDataJSON() as { frames: number }).frames).toBe(1);
     await stopped(page);
-    await expect(page.getByText("Procesat", { exact: true })).toBeVisible({ timeout: 45000 });
-    await expect(page.getByRole("button", { name: /Retrage consimțământul/ })).toBeVisible();
+    // The fake camera shows no real face, so the server ends in "no photos" or "try that again".
+    const finished = page.getByRole("heading", {
+      name: /^(No photos yet|Try that again|\d+ photos? of you)$/,
+    });
+    await expect(finished).toBeVisible({ timeout: 45000 });
     expect(creates).toBe(1);
     await page.reload();
-    await expect(page.getByText("Procesat", { exact: true })).toBeVisible({ timeout: 10000 });
+    await expect(finished).toBeVisible({ timeout: 10000 });
   } finally {
     await browser.close();
   }

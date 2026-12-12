@@ -1,1 +1,1 @@
-export { Invitation as default } from "@/ui/auth";
+export { FanInvite as default } from "@/ui/fan/artist";

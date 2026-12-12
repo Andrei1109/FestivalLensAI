@@ -9,8 +9,10 @@ export default async function FestivalPage({
 }) {
   const { slug, section = [] } = await params;
   if (
-    section.length > 2 ||
-    !["home", "upload", "photos", "challenges", "find-photos"].includes(section[0] ?? "home")
+    section.length > (section[0] === "challenges" ? 4 : 2) ||
+    !["home", "menu", "gallery", "rewards", "upload", "photos", "challenges", "find-photos"].includes(
+      section[0] ?? "home",
+    )
   )
     notFound();
   return (

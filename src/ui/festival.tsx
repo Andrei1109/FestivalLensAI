@@ -4,11 +4,14 @@ import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { date, Feedback, Frame, Masthead, Status } from "./base";
-import { cursor, mutation, request, transfer } from "./http";
-import type { PageData, SignedUpload } from "./http";
+import { cursor, mutation, request } from "./http";
+import type { PageData } from "./http";
 import { useSession } from "./session";
-import { Challenges } from "./participation";
-import { Discovery } from "./discovery";
+import { FanHome, FanMenu } from "./fan/screens";
+import { FanChallenges, FanGallery, FanPhoto, FanRewards } from "./fan/browse";
+import { FanFindPhotos } from "./fan/discover";
+import { FanUpload } from "./fan/upload";
+import { FanChallenge } from "./fan/challenge";
 
 interface Festival {
   id: string;
@@ -304,203 +307,6 @@ function PhotoDetail({ festivalId, photoId }: { festivalId: string; photoId: str
   );
 }
 
-interface Batch {
-  uploadId: string;
-  items: { photoId: string; upload: SignedUpload | null }[];
-}
-const photoFormats = ["image/jpeg", "image/png", "image/webp"];
-
-function SelectedPhoto({ file }: { file: File }) {
-  const [preview, setPreview] = useState("");
-  useEffect(() => {
-    const url = URL.createObjectURL(file);
-    setPreview(url);
-    return () => {
-      URL.revokeObjectURL(url);
-    };
-  }, [file]);
-
-  return (
-    <li className="selected-photo">
-      <div>{preview && <img src={preview} alt="" />}</div>
-      <span>{file.name}</span>
-    </li>
-  );
-}
-
-function UploadPhotos({ festival, version }: { festival: Festival; version: string }) {
-  const participant = useParticipant(festival.id);
-  const [files, setFiles] = useState<File[]>([]);
-  const [accepted, setAccepted] = useState(false);
-  const [artist, setArtist] = useState(false);
-  const [completed, setCompleted] = useState(0);
-  const [busy, setBusy] = useState(false);
-  const [done, setDone] = useState(false);
-  const [error, setError] = useState<unknown>(null);
-  const pending = useRef<{ key: string; sent: Set<number> }>({ key: "", sent: new Set() });
-  const base = `/festivals/${festival.id}/photos/uploads`;
-  function chooseFiles(incoming: File[]) {
-    if (busy) return;
-    const supported = incoming.filter((file) => photoFormats.includes(file.type));
-    setFiles(supported);
-    pending.current = { key: "", sent: new Set() };
-    setCompleted(0);
-    setDone(false);
-    setError(
-      supported.length < incoming.length ? new Error("Poți încărca doar fișiere JPEG, PNG sau WebP.") : null,
-    );
-  }
-  async function submit() {
-    setBusy(true);
-    setError(null);
-    try {
-      pending.current.key ||= crypto.randomUUID();
-      const batch = await participant.call<Batch>(
-        base,
-        mutation(
-          "POST",
-          {
-            files: files.map((file) => ({ contentType: file.type, sizeBytes: file.size })),
-            termsAccepted: accepted,
-            termsVersion: version,
-            allowArtistPublication: artist,
-          },
-          pending.current.key,
-        ),
-      );
-      const failed: string[] = [];
-      for (const [index, item] of batch.items.entries()) {
-        const file = files[index];
-        if (!file || pending.current.sent.has(index)) continue;
-        try {
-          if (item.upload) await transfer(item.upload, file);
-          pending.current.sent.add(index);
-          setCompleted(pending.current.sent.size);
-        } catch {
-          failed.push(file.name);
-        }
-      }
-      if (failed.length && pending.current.sent.size === 0)
-        throw new Error(`Transferul a eșuat pentru ${failed.join(", ")}. Încearcă din nou.`);
-      await participant.call(`${base}/${batch.uploadId}/complete`, mutation("POST"));
-      if (failed.length)
-        setError(
-          new Error(
-            `Unele fișiere nu s-au transferat: ${failed.join(", ")}. Selectează-le pentru o nouă încărcare.`,
-          ),
-        );
-      setDone(true);
-    } catch (problem) {
-      setError(problem);
-    } finally {
-      setBusy(false);
-    }
-  }
-  return (
-    <>
-      <Masthead>Alege pozele</Masthead>
-      <div className="upload-layout">
-        <section className="panel upload-panel">
-          <form
-            className="form"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void submit();
-            }}
-          >
-            <label
-              className="upload-drop"
-              onDragOver={(event) => {
-                event.preventDefault();
-              }}
-              onDrop={(event) => {
-                event.preventDefault();
-                chooseFiles(Array.from(event.dataTransfer.files));
-              }}
-            >
-              <input
-                type="file"
-                aria-label="Fotografii JPEG, PNG sau WebP"
-                accept={photoFormats.join(",")}
-                multiple
-                disabled={busy}
-                onChange={(event) => {
-                  chooseFiles(Array.from(event.target.files ?? []));
-                  event.target.value = "";
-                }}
-              />
-              <span className="upload-symbol" aria-hidden="true">
-                ↑
-              </span>
-              <strong>{files.length ? "Schimbă selecția" : "Alege fotografii"}</strong>
-              <span className="muted">
-                JPEG, PNG sau WebP<span className="drag-hint"> · Poți trage fișierele aici</span>
-              </span>
-            </label>
-            {files.length > 0 && (
-              <ul className="selected-photos" aria-label="Fotografii selectate">
-                {files.map((file, index) => (
-                  <SelectedPhoto key={`${file.name}-${String(index)}`} file={file} />
-                ))}
-              </ul>
-            )}
-            <label className="check">
-              <input
-                type="checkbox"
-                required
-                checked={accepted}
-                disabled={busy || Boolean(pending.current.key && !done)}
-                onChange={(event) => {
-                  setAccepted(event.target.checked);
-                }}
-              />{" "}
-              Am dreptul să încarc aceste poze și accept verificarea lor pentru festival.
-            </label>
-            <label className="check">
-              <input
-                type="checkbox"
-                checked={artist}
-                disabled={busy || Boolean(pending.current.key && !done)}
-                onChange={(event) => {
-                  setArtist(event.target.checked);
-                }}
-              />{" "}
-              Permit publicarea de către artist atunci când fotografia este eligibilă.
-            </label>
-            <button
-              className="button"
-              disabled={!participant.ready || !files.length || !accepted || busy || done}
-            >
-              {busy ? "Se încarcă…" : "Încarcă fotografiile"}
-            </button>
-          </form>
-        </section>
-        <aside className="panel upload-status">
-          <h2>{done ? "Transfer încheiat" : "Verificare foto"}</h2>
-          <p>
-            <strong>{festival.name}</strong> · Verificăm fișierele și conținutul înainte de aprobare. Nu ai
-            nevoie de localizare sau de data capturii.
-          </p>
-          {files.length > 0 && (
-            <div className="upload-progress">
-              <p role="status">
-                {completed} din {files.length} fișiere transferate
-              </p>
-              <progress max={files.length} value={completed} aria-label="Progresul transferului" />
-            </div>
-          )}
-          {done && (
-            <Link className="button" href={`/f/${festival.slug}/photos`}>
-              Vezi starea pozelor →
-            </Link>
-          )}
-          <Feedback error={error} />
-        </aside>
-      </div>
-    </>
-  );
-}
-
 export function FestivalScreen({
   slug,
   section,
@@ -524,6 +330,37 @@ export function FestivalScreen({
   const f = query.data;
   const href = `/f/${f.slug}`;
   const current = section[0] ?? "home";
+  if (current === "home") return <FanHome base={href} festivalId={f.id} />;
+  if (current === "menu") return <FanMenu base={href} />;
+  if (current === "gallery")
+    return section[1] ? (
+      <FanPhoto base={href} festivalId={f.id} photoId={section[1]} />
+    ) : (
+      <FanGallery base={href} festivalId={f.id} />
+    );
+  if (current === "rewards") return <FanRewards base={href} />;
+  if (current === "challenges" && !section[1]) return <FanChallenges base={href} slug={f.slug} />;
+  if (current === "challenges" && section[1])
+    return (
+      <FanChallenge
+        base={href}
+        slug={f.slug}
+        id={section[1]}
+        step={section.slice(2)}
+        version={config.challengeTerms}
+      />
+    );
+  if (current === "upload") return <FanUpload base={href} festivalId={f.id} version={config.photoTerms} />;
+  if (current === "find-photos")
+    return (
+      <FanFindPhotos
+        base={href}
+        festivalId={f.id}
+        version={config.faceTerms}
+        enabled={config.faceEnabled}
+        step={section[1]}
+      />
+    );
   const tabs = [
     ["home", "Festival", href],
     ["upload", "Încarcă", `${href}/upload`],
@@ -593,21 +430,11 @@ export function FestivalScreen({
           </section>
         </>
       )}
-      {current === "upload" && <UploadPhotos festival={f} version={config.photoTerms} />}
       {current === "photos" &&
         (section[1] ? (
           <PhotoDetail festivalId={f.id} photoId={section[1]} />
         ) : (
           <MyPhotos festivalId={f.id} slug={f.slug} />
-        ))}
-      {current === "challenges" && (
-        <Challenges slug={f.slug} selected={section[1]} version={config.challengeTerms} />
-      )}
-      {current === "find-photos" &&
-        (config.faceEnabled ? (
-          <Discovery id={f.id} version={config.faceTerms} />
-        ) : (
-          <Feedback>Căutarea prin selfie nu este disponibilă momentan. Revino mai târziu.</Feedback>
         ))}
     </Frame>
   );

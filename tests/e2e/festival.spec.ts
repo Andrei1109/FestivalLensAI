@@ -24,14 +24,15 @@ test("festival entry works at a mobile viewport", async ({ page }) => {
   await page.goto("/");
   await page.getByLabel("Linkul sau codul festivalului").fill("festival-a");
   await page.getByRole("button", { name: "Deschide festivalul" }).click();
-  await expect(page.getByRole("heading", { name: "Festival A (seed)" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Încarcă fotografii" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Încarcă un selfie", exact: true })).toBeVisible();
+  // Fan UI v2 (Figma section 220:20881) is in English.
+  await expect(page.getByRole("heading", { name: /Find yourself/ })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Find my photos" })).toBeVisible();
+  await expect(page.getByRole("link", { name: /Upload\s+photos/ })).toBeVisible();
   await page.goto("/");
   await page.getByLabel("Linkul sau codul festivalului").fill("festival-a");
   await page.getByRole("button", { name: "Încarcă un selfie", exact: true }).click();
   await expect(page).toHaveURL(/\/f\/festival-a\/find-photos$/);
-  await expect(page.getByLabel("Alege fotografia de referință")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Before your selfie" })).toBeVisible();
   await page.goto("/f/nonexistent-festival");
   await expect(page.getByRole("main").getByRole("alert")).toContainText("Resursa nu este disponibilă.");
 });
@@ -157,19 +158,22 @@ test("guest upload, moderation and artist favorites use the real stack", async (
       buffer: Buffer.from(await syntheticJpeg({ seed: (now % 10000) + index, exif: { ...exif, gps } })),
     })),
   );
-  await page.getByLabel("Fotografii JPEG, PNG sau WebP").setInputFiles(images);
-  await page.getByLabel("Permit publicarea").check();
-  await page.getByLabel("Am dreptul să încarc").check();
-  await page.getByRole("button", { name: "Încarcă fotografiile" }).click();
-  await page.getByRole("link", { name: "Vezi starea pozelor" }).click();
-  await expect(page.getByText("Aprobat", { exact: true })).toHaveCount(3, { timeout: 35000 });
+  await page.getByLabel("Choose photos").setInputFiles(images);
+  await expect(page.getByRole("button", { name: /, selected \d$/ })).toHaveCount(3);
+  await page.getByLabel("Artists may repost").check();
+  await page.getByLabel("I may share these photos").check();
+  await page.getByRole("button", { name: "Upload 3 photos" }).click();
+  await expect(page.getByText("are live now")).toBeVisible({ timeout: 35000 });
+  await expect(page.getByRole("heading", { name: "3 photos" })).toBeVisible();
+  await page.goto(`/f/${slug}/photos`);
+  await expect(page.getByText("Aprobat", { exact: true })).toHaveCount(3, { timeout: 10000 });
   const context = await browser.newContext();
   try {
     const organizerPage = await context.newPage();
     await login(organizerPage, SEED.emails.organizerA);
     await organizerPage.goto(`/organizer/festivals/${id}/photos`);
     await organizerPage.getByRole("link", { name: "Încarcă fotografii", exact: true }).click();
-    await expect(organizerPage.getByLabel("Fotografii JPEG, PNG sau WebP")).toBeVisible();
+    await expect(organizerPage.getByRole("heading", { name: "Upload photos" })).toBeVisible();
   } finally {
     await context.close();
   }
@@ -216,26 +220,24 @@ test("guest upload, moderation and artist favorites use the real stack", async (
       const viewer = await fanContext.newPage();
       // A fresh browser has no account session.
       await viewer.goto(`/f/${slug}/find-photos`);
-      await expect(
-        viewer.getByText(
-          "Încarcă un selfie și găsește fotografiile tale de la festival. Nu ai nevoie de cont.",
-        ),
-      ).toBeVisible();
-
+      await viewer.getByRole("button", { name: "I agree, continue" }).click();
+      await expect(viewer).toHaveURL(new RegExp(`/f/${slug}/find-photos/selfie$`));
       await viewer
-        .getByLabel("Alege fotografia de referință")
+        .getByLabel("Upload a selfie")
         .setInputFiles({ name: "synthetic.jpg", mimeType: "image/jpeg", buffer: await image.body() });
-      await viewer.getByLabel(/Accept folosirea imaginilor feței/).check();
-      await viewer.getByRole("button", { name: "Caută în fotografii" }).click();
-      await expect(viewer.getByRole("button", { name: "Descarcă fotografia" })).toBeVisible({
+      await expect(viewer.getByRole("heading", { name: "1 photo of you" })).toBeVisible({
         timeout: 18000,
       });
+      await viewer.getByRole("button", { name: "Select photos" }).click();
+      await viewer.getByRole("button", { name: "Festival photo of you" }).click();
+      await viewer.getByRole("button", { name: "Continue with 1" }).click();
       const download = viewer.waitForEvent("download");
-      await viewer.getByRole("button", { name: "Descarcă fotografia" }).click({ timeout: 18000 });
-      expect((await download).suggestedFilename()).toBe(photoId + ".jpg");
+      await viewer.getByRole("button", { name: "Save to phone" }).click({ timeout: 18000 });
+      expect((await download).suggestedFilename()).toMatch(/^festival-photo-1\.(jpe?g|webp|png)$/);
+      await viewer.goto(`/f/${slug}/find-photos/privacy`);
       viewer.once("dialog", (dialog) => dialog.accept());
-      await viewer.getByRole("button", { name: /Retrage consimțământul/ }).click();
-      await expect(viewer.getByLabel("Alege fotografia de referință")).toBeVisible();
+      await viewer.getByRole("button", { name: "Delete my face search" }).click();
+      await expect(viewer.getByText("Your face search was deleted.")).toBeVisible();
     } finally {
       await fanContext.close();
     }
@@ -245,20 +247,19 @@ test("guest upload, moderation and artist favorites use the real stack", async (
     const portal = await artistContext.newPage();
     await login(portal, SEED.emails.artistA);
     await portal.goto(`/invite#token=${encodeURIComponent(invitationToken)}`);
-    await portal.getByRole("button", { name: "Acceptă invitația" }).click();
-    await expect(portal.getByRole("link", { name: "Deschide contul" })).toBeVisible();
-    const { id: slotId } = (await performance.json()) as { id: string };
-    await portal.goto(`/artist/performances/${slotId}?artist=${artistId}`);
-    const photo = portal
-      .locator(".rows .panel")
-      .filter({ has: portal.getByRole("img", { name: "Fotografie de la spectacol" }) })
-      .first();
-    await photo.getByRole("button", { name: "Adaugă la favorite" }).click();
-    await expect(photo.getByRole("button", { name: "Elimină din favorite" })).toBeVisible();
-    await photo.getByText("Publicare", { exact: true }).click();
-    portal.once("dialog", (dialog) => dialog.accept());
-    await photo.getByRole("button", { name: "Publică", exact: true }).click();
-    await expect(photo.getByText("Operațiune finalizată.").last()).toBeVisible();
+    await portal.getByRole("button", { name: "Accept invite" }).click();
+    await expect(portal).toHaveURL(new RegExp(`/artist\\?artist=${artistId}$`));
+    await expect(portal.getByRole("heading", { name: "Your show", exact: true })).toBeVisible();
+    await expect(portal.getByRole("img", { name: "Photo from your show" }).first()).toBeVisible();
+    await portal.getByRole("link", { name: "Pick favorites" }).click();
+    await expect(portal.getByRole("heading", { name: "Pick favorites" })).toBeVisible();
+    await portal.getByRole("button", { name: "Photo 1", exact: true }).click();
+    await expect(portal.getByText("1 selected")).toBeVisible();
+    await portal.getByRole("switch", { name: /Show on festival page/ }).check();
+    await portal.getByRole("button", { name: "Save favorites" }).click();
+    await expect(portal).toHaveURL(new RegExp(`/artist/favorites\\?artist=${artistId}$`));
+    await expect(portal.getByRole("heading", { name: "1 favorite" })).toBeVisible();
+    await expect(portal.getByRole("button", { name: "Download 1 photo" })).toBeVisible();
   } finally {
     await artistContext.close();
   }
@@ -356,8 +357,8 @@ test("brand owner publishes a challenge and redeems the earned reward", async ({
     const owner = await ctx.newPage();
     await login(owner, SEED.emails.brandA);
     await owner.goto(`/invite#token=${encodeURIComponent(invitationToken)}`);
-    await owner.getByRole("button", { name: "Acceptă invitația" }).click();
-    await expect(owner.getByRole("link", { name: "Deschide contul" })).toBeVisible();
+    await owner.getByRole("button", { name: "Accept invite" }).click();
+    await expect(owner).toHaveURL(/\/brand\/[0-9a-f-]{36}$/);
     await owner.goto(`${href ?? ""}/challenges`);
     await owner.getByRole("button", { name: "Încarcă șabloanele" }).click();
     await expect(owner.getByRole("combobox", { name: "Șablon", exact: true })).toBeVisible();
@@ -400,9 +401,11 @@ test("brand owner publishes a challenge and redeems the earned reward", async ({
       const fan = await fanContext.newPage();
       await login(fan, SEED.emails.fan);
       await fan.goto(`/f/${slug}/challenges`);
-      await expect(fan.getByRole("heading", { name: title, exact: true })).toBeVisible({ timeout: 15_000 });
-      await fan.getByRole("link", { name: "Vezi provocarea" }).click({ timeout: 12_000 });
-      await fan.getByLabel("Alege fotografia").setInputFiles({
+      await fan.getByRole("link", { name: new RegExp(title) }).click({ timeout: 15_000 });
+      await expect(fan.getByRole("heading", { name: title, exact: true })).toBeVisible();
+      await fan.getByRole("button", { name: "Join challenge" }).click();
+      await expect(fan).toHaveURL(/\/snap$/);
+      const entry = async () => ({
         name: "entry.jpg",
         mimeType: "image/jpeg",
         buffer: Buffer.from(
@@ -415,31 +418,37 @@ test("brand owner publishes a challenge and redeems the earned reward", async ({
           }),
         ),
       });
-      await fan.getByLabel("Accept verificarea fotografiei").check();
+      // The headless fan has no camera, so the photo comes from "Choose a photo".
       await fanContext.setGeolocation({ latitude: 44.4, longitude: 26.1, accuracy: 100 });
-      await fan.getByRole("button", { name: "Trimite fotografia" }).click();
-      await expect(fan.getByText(/Localizarea este imprecisă/)).toBeVisible();
+      await fan.getByLabel("Choose a photo").setInputFiles(await entry());
+      await expect(fan.getByText(/not precise enough/)).toBeVisible();
       await fanContext.setGeolocation({ latitude: 43, longitude: 26.1, accuracy: 5 });
-      await fan.getByRole("button", { name: "Trimite fotografia" }).click();
-      await expect(fan.getByText(/în afara zonei/)).toBeVisible();
+      await fan.getByLabel("Choose a photo").setInputFiles(await entry());
+      await expect(fan.getByRole("heading", { name: "You are outside the challenge zone" })).toBeVisible();
+      await fan.getByRole("button", { name: "Try again" }).click();
       await fanContext.setGeolocation({ latitude: 44.4, longitude: 26.1, accuracy: 5 });
-      await fan.getByRole("button", { name: "Trimite fotografia" }).click();
-      await expect(fan).toHaveURL(/\/account\/submissions\//);
-      await expect(fan.getByText("allocated", { exact: true })).toBeVisible({ timeout: 25_000 });
-      await fan.getByRole("link", { name: "Vezi recompensele" }).click();
-      const code = await fan
-        .getByRole("heading", { name: rewardTitle, exact: true })
-        .locator("..")
-        .locator(".code")
-        .innerText();
+      await fan.getByLabel("Choose a photo").setInputFiles(await entry());
+      await expect(fan).toHaveURL(/\/check\/[0-9a-f-]+$/);
+      await expect(fan.getByRole("heading", { name: "Reward unlocked" })).toBeVisible({ timeout: 25_000 });
+      await expect(fan.getByRole("heading", { name: rewardTitle })).toBeVisible();
+      await expect(fan.getByLabel("Reward code")).not.toHaveText("…");
+      const code = await fan.getByLabel("Reward code").innerText();
       await owner.goto(`${href ?? ""}/redeem`);
-      await owner.getByLabel("Codul recompensei").fill(code);
-      owner.once("dialog", (dialog) => dialog.accept());
-      await owner.getByRole("button", { name: "Revendică recompensa" }).click();
-      await expect(owner.getByText("Operațiune finalizată.")).toBeVisible();
-      owner.once("dialog", (dialog) => dialog.accept());
-      await owner.getByRole("button", { name: "Revendică recompensa" }).click();
-      await expect(owner.getByRole("main").getByRole("alert")).toBeVisible();
+      await expect(owner.getByRole("heading", { name: "Validate reward" })).toBeVisible();
+      const typeCode = async () => {
+        // Headless Chromium usually has no BarcodeDetector, so the form is already open.
+        if (!(await owner.getByLabel("Reward code").isVisible()))
+          await owner.getByRole("button", { name: "Type the code instead" }).click();
+        await owner.getByLabel("Reward code").fill(code);
+        await owner.getByRole("button", { name: "Check", exact: true }).click();
+        await owner.getByRole("button", { name: "Mark as used" }).click();
+      };
+      await typeCode();
+      await expect(owner.getByText("Marked as used")).toBeVisible();
+      await expect(owner.getByRole("heading", { name: rewardTitle })).toBeVisible();
+      await owner.getByRole("button", { name: "Next code" }).click();
+      await typeCode();
+      await expect(owner.getByRole("heading", { name: "This code was already used." })).toBeVisible();
       await owner.goto(`${href ?? ""}/reports`);
       await owner.getByLabel("Format").selectOption("REPORT_CSV");
       await owner.getByLabel("ID festival").fill(id);

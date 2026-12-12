@@ -1,0 +1,157 @@
+"use client";
+import Image from "next/image";
+import Link from "next/link";
+import type { ReactNode } from "react";
+import { useQuery } from "@tanstack/react-query";
+import type { PageData } from "../http";
+import type { Photo } from "../festival";
+import { useParticipant } from "../festival";
+import { Header, MenuLink, Sparkles } from "./kit";
+import type { Tab } from "./kit";
+
+export const homeTape = ["FIND YOUR PHOTOS", "BRAND CHALLENGES", "WIN REWARDS"];
+
+/** Screen frame: one 390 px content column. The v2 design (frames 238:*) has no tab bar. */
+export function FanScreen({
+  tone = "white",
+  children,
+}: {
+  base?: string;
+  active?: Tab;
+  tone?: "white" | "yellow";
+  bar?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <div className="fan">
+      <div className={`fan-screen fan-screen-${tone}`}>
+        <main id="content">{children}</main>
+      </div>
+    </div>
+  );
+}
+
+/** Home (238:2121). */
+export function FanHome({ base, festivalId }: { base: string; festivalId: string }) {
+  const participant = useParticipant(festivalId);
+  const recent = useQuery({
+    queryKey: ["fan-recent", festivalId, participant.principal],
+    queryFn: () => participant.call<PageData<Photo>>(`/festivals/${festivalId}/photos/mine?limit=3`),
+    enabled: Boolean(participant.principal),
+  });
+  const tiles = (recent.data?.items ?? []).filter((photo) => photo.thumbnailUrl).slice(0, 3);
+  return (
+    <FanScreen base={base} active="home">
+      <Header tape={homeTape} right={<MenuLink base={base} />} />
+      <section className="fan-home">
+        <h1 className="fan-display">
+          Find yourself
+          <br />
+          in the crowd
+        </h1>
+        <div className="fan-polaroids" aria-hidden="true">
+          <div className="fan-polaroid left">
+            <Image src="/ui/home-polaroid-left.png" alt="" width={150} height={144} />
+          </div>
+          <div className="fan-polaroid right">
+            <Image src="/ui/home-polaroid-right.png" alt="" width={150} height={144} />
+          </div>
+          <div className="fan-polaroid main">
+            <Image src="/ui/home-polaroid-main.png" alt="" width={210} height={136} preload />
+          </div>
+          <img className="fan-viewfinder" src="/ui/viewfinder.svg" alt="" width={84} height={84} />
+        </div>
+        <Link className="fan-find" href={`${base}/find-photos`}>
+          <img src="/ui/scan.svg" alt="" width={28} height={28} />
+          <span>Find my photos</span>
+          <img className="fan-find-arrow" src="/ui/arrow-white.svg" alt="" width={24} height={24} />
+        </Link>
+        <div className="fan-tiles">
+          <Link className="fan-tile pink" href={`${base}/upload`}>
+            <img src="/ui/camera-ink.svg" alt="" width={28} height={28} />
+            <span>
+              Upload
+              <br />
+              photos
+            </span>
+            <img className="fan-tile-arrow" src="/ui/arrow-ink.svg" alt="" width={20} height={20} />
+          </Link>
+          <Link className="fan-tile ink" href={`${base}/challenges`}>
+            <img src="/ui/laurel.svg" alt="" width={28} height={28} />
+            <span>
+              Brand
+              <br />
+              challenges
+            </span>
+            <img className="fan-tile-arrow" src="/ui/arrow-white-20.svg" alt="" width={20} height={20} />
+          </Link>
+        </div>
+        <div className="fan-row-head">
+          <h2>Live from the crowd</h2>
+          <Link href={`${base}/gallery`}>See all →</Link>
+        </div>
+        <Link className="fan-strip" href={`${base}/gallery`} aria-label="Open the festival gallery">
+          {[0, 1, 2].map((index) => {
+            const photo = tiles[index];
+            return photo?.thumbnailUrl ? (
+              <img
+                key={photo.photoId}
+                src={photo.thumbnailUrl}
+                alt=""
+                referrerPolicy="no-referrer"
+                loading="lazy"
+              />
+            ) : (
+              <span key={index} className="fan-strip-empty" />
+            );
+          })}
+        </Link>
+      </section>
+    </FanScreen>
+  );
+}
+
+const menuRows = [
+  ["Find my photos", "/find-photos", "camera-pink", "pink", 7],
+  ["Upload photos", "/upload", "upload-white", "white-a", 7],
+  ["Festival gallery", "/gallery", "grid-white", "white-b", 7],
+  ["Brand challenges", "/challenges", "star-ink", "ink", 6],
+  ["My rewards", "/rewards", "gift-white", "white-b", 7],
+  ["Privacy and my data", "/find-photos/privacy", "lock-white", "white-a", 6],
+  ["Artist access", "/auth/login?next=/artist", "mic-white", "white-a", 7],
+] as const;
+
+/** A8 · Menu (220:16742). */
+export function FanMenu({ base }: { base: string }) {
+  return (
+    <FanScreen base={base} active="menu" tone="yellow">
+      <section className="fan-menu">
+        <div className="fan-menu-head">
+          <h1>Menu</h1>
+          <Link className="fan-menu-close" href={base} aria-label="Close menu">
+            <img src="/ui/close-yellow.svg" alt="" width={20} height={20} />
+          </Link>
+        </div>
+        <nav aria-label="Menu">
+          {menuRows.map(([label, path, icon, fill, count]) => (
+            <Link
+              key={label}
+              className={`fan-menu-row ${fill}`}
+              href={path.startsWith("/auth") ? path : `${base}${path}`}
+            >
+              <img className="fan-shape" src={`/ui/row-fill-${fill}.svg`} alt="" />
+              {fill.startsWith("white") && (
+                <img className="fan-shape" src={`/ui/row-outline-${fill.slice(6)}.svg`} alt="" />
+              )}
+              <Sparkles set="menu" count={count} light={fill === "ink"} />
+              <span>{label}</span>
+              <span className="fan-menu-icon">
+                <img src={`/ui/${icon}.svg`} alt="" width={18} height={18} />
+              </span>
+            </Link>
+          ))}
+        </nav>
+      </section>
+    </FanScreen>
+  );
+}

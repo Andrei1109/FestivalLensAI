@@ -17,6 +17,7 @@ import {
   useWork,
   WorkFrame,
 } from "./workspace";
+import { FanStaff } from "./fan/staff";
 import type { Row } from "./workspace";
 
 const input = (name: string, label: string) => field(name, label, "text", true);
@@ -580,20 +581,6 @@ function BrandArea({ id, tab, challenge }: { id: string; tab: string; challenge?
     return tab === "photos" ? <Photos id={id} /> : <Reports id={id} />;
   }
   if (tab === "assets") return <Assets id={id} manage={manage} />;
-  if (tab === "redeem")
-    return role ? (
-      <Panel title="Verifică un cod">
-        <ActionForm
-          path={`/brands/${id}/rewards/redeem`}
-          title="Revendică recompensa"
-          fields={[input("code", "Codul recompensei")]}
-          confirmText="Revendici recompensa pentru acest cod?"
-          output={(row) => <Display row={row} keys={["status", "title", "redeemedAt"]} />}
-        />
-      </Panel>
-    ) : (
-      <Feedback>E nevoie de un cont asociat brandului pentru revendicare.</Feedback>
-    );
   return <Analytics id={id} />;
 }
 export function BrandScreen({ sections }: { sections: string[] }) {
@@ -615,6 +602,7 @@ export function BrandScreen({ sections }: { sections: string[] }) {
         />
       </WorkFrame>
     );
+  if (tab === "redeem") return <FanStaff brandId={id} />;
   const links = tabs.map(([key, label]) => ({
     label: label ?? key ?? "Spațiu de lucru",
     href: `/brand/${id}/${key}`,

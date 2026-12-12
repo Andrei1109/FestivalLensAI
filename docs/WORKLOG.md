@@ -1145,3 +1145,106 @@ pgTAP `004` acoperă:
 - Push main 93e1b7d reușit. Status GitHub/Vercel verificat read-only prin API public: success, Deployment has completed. Primul harness live verifica butonul înainte de terminarea hidratării; l-am oprit și corectat așteptarea elementului vizibil. Nu era o eroare a aplicației.
 - Playwright pe domeniul public, fără login, selfie real autorizat folosit ca sursă video a camerei simulate: prima rulare camera ready=266 ms, POST complete HTTP 202, results HTTP 200, 2 rezultate, zero cereri de model/WASM. A doua rulare: camera ready=241 ms, complete 202, results 200, 5 rezultate. Am verificat că toate cele 5 imagini sunt afișate și încărcate efectiv (complete și naturalWidth>0), apoi Procesat. În ambele rulări s-a trimis un singur JPEG (frames=1), iar track-urile camerei au fost oprite la captură. Duratele sunt după acordul automat din browserul de test, nu includ decizia utilizatorului sau încărcarea inițială a paginii. Nu am măsurat precizia generală sau camera hardware a owner-ului.
 - Workerul local a fost oprit. Harnessul privat și fișierele video rămân în /tmp/fl-private-completed și /tmp, în afara Git; nicio fotografie personală sau embedding nu a intrat în commit.
+
+## 2026-12-12 — Pull remote + UI Figma secțiunea 1, faza C0–C4
+
+- `git fetch` → 11 commituri noi pe `origin/main` (până la 8fd75cf): guest selfie matching (ADR-019), download pentru rezultate (`POST /face-searches/{id}/results/{photoId}/download`, `canDownload`), MediaPipe servit local din `public/face-scan`, timeout de 90 s la pornirea scanerului.
+- Modificările locale au fost puse în stash, apoi `git pull --ff-only`. Ulterior s-a făcut `stash pop`. A apărut un singur conflict, în `src/ui/face-scan.tsx`: s-a păstrat versiunea remote, iar peste ea s-a refăcut hook-ul `useFaceScan`, cu mesaje în engleză. Stash-ul `figma-ui-wip` a rămas ca rezervă.
+- Implementat `src/ui/fan/discover.tsx`:
+  - C0 Consent (`/find-photos`, `/find-photos/privacy` cu „Delete my face search”);
+  - C1 Selfie (scan live în oval + „Upload a selfie instead”, conform ADR-019);
+  - C2 Searching (bara indeterminată; API-ul nu are contoare);
+  - C3 Found (selecție);
+  - C4 Save or share: download prin endpoint-ul nou, doar pentru `canDownload`; share prin `navigator.share`; copy link.
+- `src/ui/discovery.tsx` a fost șters (înlocuit). Rândul „Privacy and my data” din meniu duce acum la `/find-photos/privacy`.
+- Verificări: typecheck OK, lint OK, build OK. Comparația vizuală (Playwright, API de căutare mock-uit) față de referințele Figma descărcate anterior arată C0 identic și C1–C4 foarte apropiate.
+- Constatare: fișierul Figma a fost modificat de designer între timp. ID-urile frame-urilor sunt acum `238:*`, iar secțiunea are aproximativ 50 de frame-uri; s-au adăugat C1b, C2b, C2c, B4b, B7 Staff, A0 Loading și 11 ecrane de eroare. Layout-urile s-au schimbat (C1 cu cameră full-screen, C2 cu carduri pe pași, titlu la y=200, butoane la y=748, fără tab bar). Ecranele implementate deja urmează vechea versiune și trebuie resincronizate.
+- Testele e2e `face-scan.spec.ts` și `scanner-loading.spec.ts` încă folosesc textele românești ale vechiului Discovery; trebuie actualizate după noul UI. Nu au fost rulate.
+
+## 2026-12-12 — Resincronizare Figma v2 + al doilea pull (ADR-020, cameră nativă)
+
+- Ecranele fan au fost refăcute pe versiunea Figma v2 (frame-uri `238:*` / `237:*`): Home, Menu, Gallery, Rewards, Challenges, C0, C1 (cameră full-screen), C1b, C2 (pași), C2c, C2b, C3, C4, plus ecranele de eroare generice (`FanError`, `FanOffline`). Tab bar-ul a fost eliminat. Titlurile sunt la y=200, iar butoanele sunt ancorate jos. Comparația vizuală cu referințele v2 (server local 3100, API mock-uit) a ieșit potrivită.
+- `git pull --ff-only` → 93e1b7d (ADR-020: scanerul MediaPipe ghidat a fost înlocuit cu camera nativă și captura explicită a unui singur JPEG). Conflictele de la `stash pop` au fost rezolvate astfel:
+  - WORKLOG: păstrate ambele intrări;
+  - `discovery.tsx` și `face-scan.spec.ts`: rămân șterse;
+  - `face-scan.tsx`: pornit din versiunea remote, transformat în hook-ul `useCamera(enabled)`, cu texte în engleză. Comportamentul ADR-020 este păstrat neschimbat: captura e permisă doar cu un cadru video real; timeout de 5 s fără cadre; oprire la captură, anulare, deconectare, eșec și unmount; un singur JPEG 1600 px / 0.95 cu `frames: 1`; blocare la dublu click.
+- C1 folosește hook-ul: cardul galben are butonul „Take selfie” în locul barei de cadre și „Upload instead”. Upload instead oprește camera; camera poate fi repornită cu „Turn camera on”. Erorile de cameră (refuz, lipsă, ocupată, fără imagine, deconectată) apar pe ecranul `FanError` „We can’t open your camera”, cu „Try again” / „Upload a selfie”.
+- `scanner-loading.spec.ts` (remote) a fost adaptat la UI-ul englez. Rezultate:
+  - Playwright `-g "native camera"` pe 3100, build de producție: **7/7 trecute** (ready, denied, missing, occupied, blank, late, disconnected; zero cereri pentru modele).
+  - Testul de pipeline real cu camera nu a ajuns la rezultat în 45 s: a rămas pe „Searching”, pentru că Inngest dev (8288) livrează job-urile pe portul 3000, unde rulează serverul de dev al ownerului (nu a fost oprit). Nu este verificat.
+- `festival.spec.ts` pe 3100: 3 teste trecute, 2 picate:
+  - „guest upload, moderation…” așteaptă „Aprobat”, adică moderarea prin Inngest; are aceeași cauză ca mai sus;
+  - „brand owner publishes a challenge…” caută vechiul UI al provocărilor (heading-ul provocării, „Vezi provocarea”). Va fi actualizat odată cu redesign-ul fluxului de provocări (Tuborg/Red Bull v2).
+- Playwright a fost actualizat prin pull. A fost instalat local `chromium-headless-shell` v1259 (`npx playwright install chromium`).
+- typecheck / lint / format: OK. Unit: 75/75. `pnpm build`: OK.
+
+## 2026-12-12 — UI Figma: fluxul de upload A2/A3/A5
+
+- Figma: secțiunea a fost modificată din nou de designer. Frame-urile sunt acum `249:*` (A2 249:1263, A3 249:1414, A4 249:1585, A5 249:1782). Au apărut în plus Coca-Cola, B6b „No rewards yet” și „Error · No photos found”. `docs/ui-v2/FIGMA_SECTION1.md` a fost rescris cu id-urile curente, statusurile și abaterile intenționate.
+- Am implementat `src/ui/fan/upload.tsx`, pe ruta `/f/[slug]/upload`:
+  - A2: tab-uri „Camera roll” / „Take photo” (input `capture`); grilă numerotată cu selecție; bife pentru drepturi (obligatorie) și publicare de către artist; „Upload N photos”.
+  - A3: un card de progres pe baza `GET /photos/{id}/status` (polling la 2 s), cu chip-uri In queue / Checking… / Festival photo / Waiting for a person / Not accepted.
+  - A5: „N photos are live now”, cu thumbnail-urile locale ale fotografiilor aprobate.
+  - Fallback-uri: „Photo rejected” (237:16527), un ecran pentru review manual și unul pentru offline.
+  - Același flux API ca vechiul `UploadPhotos` (batch → transfer → complete), care a fost șters din `festival.tsx`.
+- A4 Zone check nu a fost construit. Procesarea fotografiilor nu verifică locația: șterge EXIF/GPS și folosește doar ora capturii. Ecranul ar fi afișat date inventate. Rămâne o decizie de produs/backend pentru owner.
+- Verificări:
+  - typecheck / lint / format OK; build OK.
+  - Screenshot-urile cu API mock-uit (pick, empty, check, live, rejected) se potrivesc cu Figma.
+  - `festival.spec.ts` a fost actualizat la noul UI. Rulat pe 3100, fluxul real (sesiune guest, batch, transfer, complete) ajunge la „Checking photos” cu 3 fotografii „In queue”. Nu trece mai departe, pentru că Inngest (8288) trimite procesarea spre portul 3000, unde rulează serverul de dev al ownerului. Testul **nu este verificat** până la capăt.
+
+## 2026-12-12 — UI Figma: fluxul de provocări (Tuborg / Red Bull / Coca-Cola)
+
+- Decizia ownerului: A4 Zone check rămâne deoparte.
+- Am implementat `src/ui/fan/challenge.tsx`. Flux unic, cu temă pe brand, pe rutele `/f/[slug]/challenges/[id]`, `/age`, `/join`, `/snap` și `/check/[submissionId]`. Ecranele:
+  - intro;
+  - verificarea de vârstă (doar dacă `requiresAgeConfirmation`), cu eroarea „Under 18”;
+  - login: doar email/parolă, cu `next` înapoi la `/snap`;
+  - Snap: camera spate (`useCamera(enabled, "environment")`), alegerea unei fotografii, cardul cu sarcina, bifa pentru acces sponsor;
+  - verificarea AI: rândurile vin din tipurile de reguli; polling pe `/submissions/{id}`;
+  - B4b „Almost there”, cu rezultatul fiecărei reguli;
+  - review manual;
+  - recompensa: codul real din `/me/rewards` și un QR generat local cu `qrcode`, care exista deja ca dependență.
+  - Erorile `OUTSIDE_ZONE`, `REWARD_ALREADY_RECEIVED`, `PARTICIPATION_LIMIT_REACHED`, `CHALLENGE_NOT_ACTIVE`, conținut nesigur, cameră și locație au ecrane dedicate.
+  - Locația se citește proaspăt la fiecare trimitere.
+- Nu există culori sau imagini de brand în API. Folosesc o imagine generică de festival și o paletă rotită pe brand (verde/navy/roșu), fără logo-uri reale.
+- Am șters codul vechi `Challenges`/`Entry` din `participation.tsx`; zona de cont (`AccountArea`) a rămas. `page.tsx` permite acum până la 4 segmente sub `challenges`.
+- Baza **locală** nu avea 3 migrări venite din pull (`20261212120739`, `121055`, `121910`). De aceea POST-ul de participare dădea 500. Le-am aplicat cu `supabase migration up`, doar pe stack-ul local; nu s-a resetat nimic și nu s-a atins remote-ul.
+- Pentru e2e complet am pornit temporar un Inngest separat (`-u http://localhost:3100/api/inngest`, ajuns pe 8290 din cauza conflictului de port) și aplicația pe 3100 cu `INNGEST_BASE_URL=http://localhost:8290`. Inngest-ul și serverul de dev ale ownerului (8288/8289, 3000) nu au fost atinse. Procesele mele au fost oprite la final.
+- Verificări:
+  - typecheck / lint / format OK; unit 75/75; build OK.
+  - Playwright, toată suita, pe 3100: **13/13 trecute**. Asta include fluxul real de provocare: locație imprecisă → în afara zonei → retry → trimitere → procesare → „Reward unlocked” → codul revendicat de staff. Include și uploadul guest cu moderare până la „3 photos are live now” și pipeline-ul real cu camera nativă.
+  - Screenshot-urile cu API mock-uit (intro, age, join, snap, check, reward, rejected) se potrivesc cu Figma.
+
+## 2026-12-12 — UI Figma: B7 Staff și fluxul de artist (Ar1–Ar5)
+
+- **B7 · Staff validate code** (237:15691) este în `src/ui/fan/staff.tsx`, pe ruta `/brand/[brandId]/redeem`.
+  - Scanează codul QR cu `BarcodeDetector` pe camera spate. Codul se poate și tasta.
+  - „Mark as used” apelează `POST /brands/{id}/rewards/redeem`.
+  - Erorile `REWARD_ALREADY_REDEEMED` / `EXPIRED` / `REVOKED` / `INVALID_REWARD_CODE` / rate limit au texte în engleză.
+  - Badge-ul „Valid code” din Figma a devenit „Code scanned”. API-ul nu are o validare separată, iar răscumpărarea este atomică.
+  - Utilizatorul nelogat sau care nu e membru al brandului vede un ecran de eroare.
+- **Artist** este în `src/ui/fan/artist.tsx`.
+  - `/invite` (Ar1, plus Ar2/Ar2b ca pași interni). Utilizatorul nelogat își creează cont sau se loghează, apoi invitația se acceptă automat. După accept, artistul ajunge la `/artist?artist=…`, iar membrul de brand la `/brand/[id]`.
+  - `/artist`: logarea (Ar2b) dacă nu există sesiune; altfel Ar3, sau lista de show-uri dacă sunt mai multe.
+  - `/artist/performances/[id]/pick` (Ar4): favorite și publicare.
+  - `/artist/favorites` (Ar5): descărcare și Web Share cu fișiere.
+  - Am înlocuit vechiul UI în română (`src/ui/artist.tsx` și `InviteForm`/`Invitation` din `auth.tsx`).
+  - Toate abaterile sunt documentate în `docs/ui-v2/FIGMA_SECTION1.md`. Pe scurt:
+    - nu există preview pentru invitație;
+    - nu există login Apple/Google;
+    - nu există filtrul Official/Fans;
+    - comutatorul de publicare pornește oprit, pentru că API-ul nu dă starea publicării;
+    - share-ul direct Instagram/TikTok este înlocuit cu share sheet-ul sistemului.
+- Resurse noi în `public/ui`: `artist-invite.webp` și `artist-login.webp` (comprimate cu sharp din Figma) și `artist-details-fill`, `artist-show-fill`, `artist-show-texture`, `artist-toggle-fill` (svg).
+- Bug găsit de e2e și reparat: `/artists/me/performances` și `/artists/me/favorites` întorc `{ items }`, nu un array.
+- Am actualizat e2e:
+  - artistul acceptă invitația, vede „Your show” cu fotografia aprobată, alege o favorită cu publicare activă, salvează și vede „1 favorite” / „Download 1 photo”;
+  - owner-ul de brand acceptă și ajunge la `/brand/[id]`;
+  - staff-ul tastează codul și apasă „Mark as used”, apoi a doua încercare dă „This code was already used.”.
+- Verificări:
+  - typecheck / lint / format OK; unit 75/75; build OK.
+  - Playwright pe 3100, cu Inngest separat pe 8290 (procesele ownerului nu au fost atinse):
+    - prima rulare: 12/13; artistul a picat pe bug-ul `{ items }`;
+    - după fix: `festival.spec.ts` **5/5**, inclusiv B7 și fluxul real de artist; restul suitei (8 teste de cameră) trecuse în rularea anterioară.
+  - Screenshot-urile cu API mock-uit (Ar1, Ar2, Ar2b, Ar3, Ar4, Ar5, B7 înainte și după validare) se potrivesc cu Figma, cu abaterile de mai sus.

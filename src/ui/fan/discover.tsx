@@ -1,0 +1,926 @@
+"use client";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
+import type { ChangeEvent } from "react";
+import { ApiError, cursor, mutation, transfer } from "../http";
+import type { PageData, SignedUpload } from "../http";
+import { useParticipant } from "../festival";
+import { cameraIssueText, useCamera } from "../face-scan";
+import Link from "next/link";
+import { BackButton, BackLink, PosterTape } from "./kit";
+import { TitledScreen } from "./browse";
+import { FanError, FanOffline, isOffline } from "./states";
+
+/**
+ * Find my photos, Figma v2 (section 220:20881, frames 238:816…1274 and the states 237:15132…15405):
+ * consent, full-screen guided scan (or one uploaded photo), searching, no photos / retry, found and
+ * save or share. Same API flow as the guest selfie search (ADR-017, ADR-019).
+ */
+interface Search {
+  searchId: string;
+  status: string;
+  failureReason: string | null;
+  pendingPhotos?: number;
+  upload: SignedUpload | null;
+  uploads?: (SignedUpload & { frame: number })[];
+}
+interface Match {
+  photoId: string;
+  previewUrl: string | null;
+  canDownload: boolean;
+}
+
+const countLabel = (count: number | string) =>
+  `${String(count)} ${String(count) === "1" ? "photo" : "photos"}`;
+const consentKey = (festivalId: string) => `festivallens.face-consent.${festivalId}`;
+const message = (problem: unknown) => (problem instanceof Error ? problem.message : "Something went wrong.");
+
+function useSearch(festivalId: string) {
+  const participant = useParticipant(festivalId);
+  const cache = useQueryClient();
+  const prefix = `festivallens.search.${festivalId}.`;
+  const key = `${prefix}${participant.principal ?? "none"}`;
+  const api = `/festivals/${festivalId}/face-searches`;
+  const [job, setJob] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  useEffect(() => {
+    setJob(participant.principal ? sessionStorage.getItem(key) : null);
+    setLoaded(true);
+  }, [key, participant.principal]);
+  const check = useQuery({
+    queryKey: ["search", festivalId, participant.principal, job],
+    queryFn: () => participant.call<Search>(`${api}/${job ?? ""}`),
+    enabled: Boolean(job && participant.principal),
+    refetchInterval: (query) => (query.state.data?.status === "PROCESSING" ? 2200 : false),
+  });
+  const forget = () => {
+    sessionStorage.removeItem(key);
+    cache.removeQueries({ queryKey: ["search-results"] });
+    setJob(null);
+  };
+  // A withdrawn or expired search answers 404: start over.
+  useEffect(() => {
+    if (job && check.error instanceof ApiError && check.error.status === 404) forget();
+  });
+  return {
+    participant,
+    api,
+    job,
+    loaded,
+    check,
+    remember(searchId: string) {
+      const owner = participant.getPrincipal();
+      if (owner) sessionStorage.setItem(`${prefix}${owner}`, searchId);
+      setJob(searchId);
+    },
+    forget,
+    async withdraw() {
+      if (job) await participant.call(`${api}/${job}`, mutation("DELETE"));
+      forget();
+    },
+  };
+}
+
+export function FanFindPhotos({
+  base,
+  festivalId,
+  version,
+  enabled,
+  step,
+}: {
+  base: string;
+  festivalId: string;
+  version: string;
+  enabled: boolean;
+  step?: string;
+}) {
+  const search = useSearch(festivalId);
+  const [frame, setFrame] = useState<string | null>(null);
+  if (!enabled)
+    return (
+      <FanError
+        base={base}
+        back={base}
+        tape="COMING SOON"
+        title="Selfie search is off"
+        text="The festival has not opened selfie search yet. Please come back later."
+      >
+        <Link className="fan-button primary" href={`${base}/gallery`}>
+          Browse the gallery
+        </Link>
+      </FanError>
+    );
+  if (step === "privacy")
+    return <Consent base={base} festivalId={festivalId} version={version} search={search} privacy />;
+  if (step === "notify") return <Notify base={base} festivalId={festivalId} />;
+  if (step === "selfie")
+    return (
+      <Selfie
+        base={base}
+        festivalId={festivalId}
+        version={version}
+        search={search}
+        onFrame={(file) => {
+          setFrame((old) => {
+            if (old) URL.revokeObjectURL(old);
+            return URL.createObjectURL(file);
+          });
+        }}
+      />
+    );
+  if (!search.loaded) return null;
+  if (!search.job) return <Consent base={base} festivalId={festivalId} version={version} search={search} />;
+  if (isOffline(search.check.error))
+    return (
+      <FanOffline
+        base={base}
+        onRetry={() => {
+          void search.check.refetch();
+        }}
+      />
+    );
+  const status = search.check.data?.status;
+  if (status === "COMPLETED") return <Found base={base} search={search} />;
+  if (status === "FAILED") return <Retry base={base} search={search} frame={frame} />;
+  return <Searching base={base} festivalId={festivalId} search={search} frame={frame} />;
+}
+
+type SearchState = ReturnType<typeof useSearch>;
+
+/** C0 · Before your selfie (238:816). The privacy view adds deleting the current search. */
+function Consent({
+  base,
+  festivalId,
+  version,
+  search,
+  privacy = false,
+}: {
+  base: string;
+  festivalId: string;
+  version: string;
+  search: SearchState;
+  privacy?: boolean;
+}) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const rules = [
+    ["1. Used only to find photos", "Never for ads or training"],
+    ["2. Deleted after the event", "Your selfie is not kept"],
+    ["3. You can say no", "Browse the gallery instead"],
+  ];
+  return (
+    <TitledScreen
+      base={base}
+      active="home"
+      back={privacy ? `${base}/menu` : base}
+      tape={["YOUR FACE, YOUR CHOICE"]}
+      title="Before your selfie"
+    >
+      <div className="fan-consent-hero">
+        <img className="fan-shape" src="/ui/hero-fill-yellow.svg" alt="" />
+        <img className="fan-consent-burst" src="/ui/hero-texture-burst.svg" alt="" />
+        <img className="fan-shape" src="/ui/hero-outline.svg" alt="" />
+        <p className="fan-kicker">PRIVACY FIRST</p>
+        <h2>
+          You stay
+          <br />
+          in control
+        </h2>
+        <p className="fan-consent-sub">Three simple rules.</p>
+        <img className="fan-consent-person" src="/ui/consent-person.png" alt="" />
+      </div>
+      <ol className="fan-rules">
+        {rules.map(([title, text], index) => (
+          <li key={title}>
+            <img className="fan-shape" src={`/ui/check-fill-${index === 1 ? "b" : "a"}.svg`} alt="" />
+            <strong>{title}</strong>
+            <span>{text}</span>
+          </li>
+        ))}
+      </ol>
+      {notice && (
+        <p className="fan-note" role="status">
+          {notice}
+        </p>
+      )}
+      <div className="fan-actions">
+        <button
+          type="button"
+          className="fan-button primary"
+          onClick={() => {
+            sessionStorage.setItem(consentKey(festivalId), version);
+            router.push(`${base}/find-photos/selfie`);
+          }}
+        >
+          I agree, continue
+        </button>
+        {privacy && search.job && (
+          <button
+            type="button"
+            className="fan-button secondary"
+            disabled={busy}
+            onClick={() => {
+              if (!confirm("Delete your face search and its results?")) return;
+              setBusy(true);
+              void search
+                .withdraw()
+                .then(() => {
+                  sessionStorage.removeItem(consentKey(festivalId));
+                  setNotice("Your face search was deleted.");
+                })
+                .catch((problem: unknown) => {
+                  setNotice(message(problem));
+                })
+                .finally(() => {
+                  setBusy(false);
+                });
+            }}
+          >
+            Delete my face search
+          </button>
+        )}
+      </div>
+    </TitledScreen>
+  );
+}
+
+/** C1 · Selfie (238:968): full-screen camera with the guided scan; the scan starts on arrival. */
+function Selfie({
+  base,
+  festivalId,
+  version,
+  search,
+  onFrame,
+}: {
+  base: string;
+  festivalId: string;
+  version: string;
+  search: SearchState;
+  onFrame: (file: File) => void;
+}) {
+  const router = useRouter();
+  const [scanning, setScanning] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const attempt = useRef("");
+  const picker = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (sessionStorage.getItem(consentKey(festivalId)) !== version) router.replace(`${base}/find-photos`);
+    else setScanning(true);
+  }, [base, festivalId, router, version]);
+
+  function submit(files: File[]) {
+    const first = files[0];
+    if (!first) return;
+    setBusy(true);
+    setError(null);
+    onFrame(first);
+    attempt.current ||= crypto.randomUUID();
+    const { participant, api } = search;
+    void participant
+      .call<Search>(
+        api,
+        mutation(
+          "POST",
+          { consentAccepted: true, consentVersion: version, frames: files.length },
+          attempt.current,
+        ),
+      )
+      .then(async (result) => {
+        const targets = result.uploads?.length ? result.uploads : result.upload ? [result.upload] : [];
+        if (targets.length && targets.length !== files.length)
+          throw new Error("The number of frames does not match.");
+        await Promise.all(
+          targets.map((target, index) => {
+            const file = files[index];
+            return file ? transfer(target, file) : Promise.resolve();
+          }),
+        );
+        await participant.call(`${api}/${result.searchId}/complete`, mutation("POST"));
+        search.remember(result.searchId);
+        router.push(`${base}/find-photos`);
+      })
+      .catch((problem: unknown) => {
+        setError(message(problem));
+        setBusy(false);
+      });
+  }
+
+  const camera = useCamera(scanning);
+  const shoot = () => {
+    void camera.capture().then((file) => {
+      if (!file) return;
+      setScanning(false);
+      submit([file]);
+    });
+  };
+  const failed = scanning ? camera.issue : null;
+  const pick = (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = "";
+    if (!file) return;
+    camera.stop();
+    setScanning(false);
+    attempt.current = "";
+    submit([file]);
+  };
+  const input = (
+    <input
+      ref={picker}
+      className="fan-sr"
+      type="file"
+      accept="image/jpeg,image/png,image/webp"
+      aria-label="Upload a selfie"
+      tabIndex={-1}
+      onChange={pick}
+    />
+  );
+  const upload = () => {
+    picker.current?.click();
+  };
+
+  if (failed && !busy)
+    return (
+      <FanError
+        base={base}
+        back={`${base}/find-photos`}
+        tape="CAMERA IS OFF"
+        title="We can’t open your camera"
+        text={cameraIssueText[failed]}
+        tip="Only the photo you take is sent, and it is deleted after the search."
+      >
+        {input}
+        <button
+          type="button"
+          className="fan-button primary"
+          onClick={() => {
+            camera.retry();
+          }}
+        >
+          Try again
+        </button>
+        <button type="button" className="fan-button secondary" onClick={upload}>
+          Upload a selfie
+        </button>
+      </FanError>
+    );
+
+  const hint = busy
+    ? "This takes a few seconds"
+    : !scanning
+      ? "The camera is off"
+      : camera.ready
+        ? "Just you in the frame, face well lit"
+        : "Allow camera access in your browser…";
+  return (
+    <div className="fan">
+      <div className="fan-screen fan-scan">
+        <main id="content">
+          <video
+            ref={camera.video}
+            className="fan-scan-video"
+            playsInline
+            muted
+            autoPlay
+            onLoadedData={camera.onFrame}
+            onPlaying={camera.onFrame}
+            aria-label="Live camera preview"
+          />
+          <span className="fan-scan-dim" aria-hidden="true" />
+          <img className="fan-scan-oval" src="/ui/scan-oval.png" alt="" />
+          {(["tl", "tr", "bl", "br"] as const).map((corner) => (
+            <img
+              key={corner}
+              className={`fan-scan-corner ${corner}`}
+              src={`/ui/scan-corner-${corner}.svg`}
+              alt=""
+            />
+          ))}
+          {camera.ready && !busy && <span className="fan-scan-line" aria-hidden="true" />}
+          <PosterTape items={["ONE SELFIE, ALL YOUR PHOTOS"]} />
+          <div className="fan-header-left">
+            <BackLink href={`${base}/find-photos`} />
+          </div>
+          <section className="fan-scan-card" aria-live="polite">
+            <h1>{busy ? "Sending your selfie" : "Look at the camera"}</h1>
+            <p role={error || camera.captureError ? "alert" : "status"}>
+              {error ?? camera.captureError ?? hint}
+            </p>
+            <button
+              type="button"
+              className="fan-scan-shoot"
+              disabled={busy || camera.busy || (scanning && !camera.ready)}
+              onClick={() => {
+                if (scanning) shoot();
+                else setScanning(true);
+              }}
+            >
+              {busy || camera.busy ? "Sending…" : scanning ? "Take selfie" : "Turn camera on"}
+            </button>
+            {input}
+            <button
+              type="button"
+              className="fan-scan-upload"
+              disabled={busy}
+              onClick={() => {
+                camera.stop();
+                setScanning(false);
+                upload();
+              }}
+            >
+              Upload instead
+            </button>
+          </section>
+        </main>
+      </div>
+    </div>
+  );
+}
+
+/** C1b · Selfie unclear (237:15132): the server rejected the selfie or the scan. */
+function Retry({ base, search, frame }: { base: string; search: SearchState; frame: string | null }) {
+  const router = useRouter();
+  const reason = search.check.data?.failureReason ?? "";
+  const badge = reason.includes("INCONSISTENT")
+    ? "Not the same face"
+    : reason.includes("INVALID")
+      ? "No clear face"
+      : "Too blurry";
+  const tips = ["Face the light", "Take off sunglasses", "Only you in the frame"];
+  return (
+    <TitledScreen
+      base={base}
+      active="home"
+      back={base}
+      tape={["WE COULD NOT SEE YOUR FACE"]}
+      title="Try that again"
+    >
+      <div className="fan-retry">
+        <span className="fan-retry-photo">{frame && <img src={frame} alt="Your last selfie" />}</span>
+        <img className="fan-retry-ring" src="/ui/retry-ring.svg" alt="" />
+        <span className="fan-retry-badge" role="status">
+          {badge}
+        </span>
+      </div>
+      <div className="fan-tips">
+        <img className="fan-shape" src="/ui/tips-fill.svg" alt="" />
+        <p className="fan-kicker">FOR A CLEAR SELFIE</p>
+        <ul>
+          {tips.map((tip) => (
+            <li key={tip}>
+              <span aria-hidden="true">✓</span>
+              {tip}
+            </li>
+          ))}
+        </ul>
+      </div>
+      <div className="fan-actions">
+        <button
+          type="button"
+          className="fan-button primary"
+          onClick={() => {
+            search.forget();
+            router.push(`${base}/find-photos/selfie`);
+          }}
+        >
+          Take another selfie
+        </button>
+      </div>
+    </TitledScreen>
+  );
+}
+
+const notifyKey = (festivalId: string) => `festivallens.notify.${festivalId}`;
+
+/** C2 · Searching (238:999). The API reports only the status, so the steps follow it. */
+function Searching({
+  base,
+  festivalId,
+  search,
+  frame,
+}: {
+  base: string;
+  festivalId: string;
+  search: SearchState;
+  frame: string | null;
+}) {
+  const data = search.check.data;
+  const status = data?.status;
+  useEffect(() => {
+    if (status !== "COMPLETED" || !document.hidden) return;
+    if (sessionStorage.getItem(notifyKey(festivalId)) !== "on") return;
+    if (!("Notification" in window) || Notification.permission !== "granted") return;
+    new Notification("Your festival photos are ready", { body: "Open FestivalLens to see them." });
+  }, [festivalId, status]);
+  const pending = data?.pendingPhotos ?? 0;
+  const steps: [string, string, "done" | "active" | "waiting"][] = [
+    ["Reading your selfie", "Face points mapped", "done"],
+    [
+      "Searching the festival",
+      pending ? `${String(pending)} new photos still processing` : "Approved photos",
+      "active",
+    ],
+    ["Matching your face", "In progress", "active"],
+    ["Building your gallery", "Next", "waiting"],
+  ];
+  return (
+    <TitledScreen base={base} active="home" back={base} tape={["AI LOOKS FOR YOU"]} title="Searching">
+      <span className="fan-search-avatar">{frame && <img src={frame} alt="Your selfie" />}</span>
+      <ol className="fan-steps" aria-label="Search progress">
+        {steps.map(([title, text, state]) => (
+          <li key={title} className={state}>
+            <span aria-hidden="true">{state === "done" ? "✓" : ""}</span>
+            <strong>{title}</strong>
+            <small>{text}</small>
+          </li>
+        ))}
+      </ol>
+      {search.check.error && !isOffline(search.check.error) && (
+        <p className="fan-note" role="alert">
+          {message(search.check.error)}
+        </p>
+      )}
+      <div className="fan-actions">
+        <Link className="fan-button secondary" href={`${base}/find-photos/notify`}>
+          Notify me when done
+        </Link>
+      </div>
+    </TitledScreen>
+  );
+}
+
+/** C2c · Notify me (237:15405). Only the phone notification: there is no e-mail alert backend. */
+function Notify({ base, festivalId }: { base: string; festivalId: string }) {
+  const router = useRouter();
+  const [state, setState] = useState<string | null>(null);
+  const supported = typeof window !== "undefined" && "Notification" in window;
+  return (
+    <TitledScreen
+      base={base}
+      active="home"
+      back={`${base}/find-photos`}
+      tape={["ONE PING WHEN WE FIND YOU"]}
+      title="Get the alert"
+    >
+      <div className="fan-alert-card">
+        <img className="fan-shape" src="/ui/alert-fill.svg" alt="" />
+        <img className="fan-alert-texture" src="/ui/alert-texture.svg" alt="" />
+        <h2>Phone notification</h2>
+        <p>
+          One alert in this browser tab.
+          <br />
+          No account needed.
+        </p>
+        <button
+          type="button"
+          className="fan-button primary"
+          disabled={!supported}
+          onClick={() => {
+            void Notification.requestPermission().then((answer) => {
+              if (answer !== "granted") {
+                setState("Notifications are blocked in this browser.");
+                return;
+              }
+              sessionStorage.setItem(notifyKey(festivalId), "on");
+              router.push(`${base}/find-photos`);
+            });
+          }}
+        >
+          Allow notifications
+        </button>
+      </div>
+      <p className="fan-note" role="status">
+        {state ??
+          (supported ? "Keep this tab open: the alert comes from it." : "This browser cannot notify you.")}
+      </p>
+    </TitledScreen>
+  );
+}
+
+/** C2b · No photos yet (237:15265). */
+function NoPhotos({ base, search }: { base: string; search: SearchState }) {
+  const router = useRouter();
+  return (
+    <TitledScreen base={base} active="home" back={base} tape={["WE KEEP LOOKING"]} title="No photos yet">
+      <div className="fan-nophotos">
+        <img className="fan-shape" src="/ui/nophotos-fill.svg" alt="" />
+        <img className="fan-shape" src="/ui/nophotos-texture.svg" alt="" />
+        <img className="fan-shape" src="/ui/nophotos-outline.svg" alt="" />
+        <h2>
+          Still looking
+          <br />
+          for you
+        </h2>
+        <p>
+          New photos
+          <br />
+          arrive all day.
+        </p>
+        <img className="fan-nophotos-person" src="/ui/nophotos-person.png" alt="" />
+      </div>
+      <p className="fan-nophotos-tip">
+        {search.check.data?.pendingPhotos
+          ? "Some photos are still being processed. Search again in a few minutes."
+          : "Tip: photographers upload after each show."}
+      </p>
+      <div className="fan-actions">
+        <button
+          type="button"
+          className="fan-button primary"
+          onClick={() => {
+            void search.withdraw().then(() => {
+              router.push(`${base}/find-photos/selfie`);
+            });
+          }}
+        >
+          Search again
+        </button>
+        <Link className="fan-button secondary" href={`${base}/gallery`}>
+          Browse the gallery
+        </Link>
+      </div>
+    </TitledScreen>
+  );
+}
+
+const frames = [
+  { height: 196, frame: 1 },
+  { height: 150, frame: 3 },
+  { height: 154, frame: 2 },
+  { height: 200, frame: 4 },
+];
+
+/** C3 · N photos of you (238:1136), then C4 · Save or share (238:1274). */
+function Found({ base, search }: { base: string; search: SearchState }) {
+  const [pages, setPages] = useState<(string | null)[]>([null]);
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [sharing, setSharing] = useState(false);
+  const { participant, api, job } = search;
+  const results = useQuery({
+    queryKey: ["search-results", participant.principal, job, pages],
+    queryFn: async () => {
+      const rows: Match[] = [];
+      let next: string | null = null;
+      for (const page of pages) {
+        const data: PageData<Match> = await participant.call(
+          cursor(`${api}/${job ?? ""}/results?limit=100`, page),
+        );
+        rows.push(...data.items);
+        next = data.nextCursor ?? null;
+      }
+      return { rows: rows.filter((row) => row.previewUrl), next };
+    },
+    enabled: Boolean(job && participant.principal),
+  });
+  const rows = results.data?.rows ?? [];
+  const empty = results.isSuccess && !rows.length;
+  const count = `${String(rows.length)}${results.data?.next ? "+" : ""}`;
+  const picked = selected
+    .map((id) => rows.find((row) => row.photoId === id))
+    .filter((row) => row !== undefined);
+  if (empty) return <NoPhotos base={base} search={search} />;
+  if (sharing && picked.length)
+    return (
+      <Share
+        base={base}
+        search={search}
+        photos={picked}
+        onBack={() => {
+          setSharing(false);
+        }}
+      />
+    );
+  const columns = [rows.filter((_, i) => i % 2 === 0), rows.filter((_, i) => i % 2 === 1)];
+  return (
+    <TitledScreen
+      base={base}
+      active="home"
+      back={base}
+      tape={[`FOUND YOU IN ${countLabel(count).toUpperCase()}`]}
+      title={`${countLabel(count)} of you`}
+    >
+      <p className="fan-subtitle">From fans and official photographers.</p>
+      <div className="fan-chips" role="group" aria-label="Filter">
+        <button type="button" className="fan-chip" aria-pressed="true">
+          All {count}
+        </button>
+      </div>
+      {rows.length > 0 && (
+        <div className="fan-masonry fan-found">
+          {columns.map((column, c) => (
+            <div key={c}>
+              {column.map((row, i) => {
+                const tile = frames[(i * 2 + c) % frames.length] ?? { height: 196, frame: 1 };
+                const order = selected.indexOf(row.photoId);
+                return (
+                  <button
+                    type="button"
+                    key={row.photoId}
+                    className="fan-photo fan-found-tile"
+                    style={{ height: tile.height }}
+                    disabled={!selecting}
+                    aria-pressed={selecting ? order >= 0 : undefined}
+                    onClick={() => {
+                      setSelected((list) =>
+                        list.includes(row.photoId)
+                          ? list.filter((id) => id !== row.photoId)
+                          : [...list, row.photoId],
+                      );
+                    }}
+                  >
+                    <img
+                      src={row.previewUrl ?? ""}
+                      alt="Festival photo of you"
+                      referrerPolicy="no-referrer"
+                    />
+                    <img className="fan-edge-cut" src={`/ui/found-frame-${String(tile.frame)}.svg`} alt="" />
+                    {order >= 0 && <span className="fan-pick">{order + 1}</span>}
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+        </div>
+      )}
+      {results.error && (
+        <p className="fan-note" role="alert">
+          {message(results.error)}
+        </p>
+      )}
+      <div className="fan-actions">
+        {rows.length > 0 && !selecting && (
+          <button
+            type="button"
+            className="fan-button primary"
+            onClick={() => {
+              setSelecting(true);
+            }}
+          >
+            Select photos
+          </button>
+        )}
+        {selecting && (
+          <button
+            type="button"
+            className="fan-button primary"
+            disabled={!selected.length}
+            onClick={() => {
+              setSharing(true);
+            }}
+          >
+            {selected.length ? `Continue with ${String(selected.length)}` : "Tap photos to select"}
+          </button>
+        )}
+        {results.data?.next && (
+          <button
+            type="button"
+            className="fan-button secondary"
+            onClick={() => {
+              setPages((list) => [...list, results.data.next]);
+            }}
+          >
+            Show more photos
+          </button>
+        )}
+      </div>
+    </TitledScreen>
+  );
+}
+
+async function blobs(search: SearchState, photos: Match[]) {
+  const { participant, api, job } = search;
+  return Promise.all(
+    photos.map(async (photo, index) => {
+      const { url } = await participant.call<{ url: string }>(
+        `${api}/${job ?? ""}/results/${photo.photoId}/download`,
+        mutation("POST"),
+      );
+      const response = await fetch(url, { referrerPolicy: "no-referrer" });
+      if (!response.ok) throw new Error("The photo could not be downloaded.");
+      const blob = await response.blob();
+      const type = blob.type || "image/jpeg";
+      return new File([blob], `festival-photo-${String(index + 1)}.${type.split("/")[1] ?? "jpg"}`, { type });
+    }),
+  );
+}
+
+function Share({
+  base,
+  search,
+  photos,
+  onBack,
+}: {
+  base: string;
+  search: SearchState;
+  photos: Match[];
+  onBack: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const allowed = photos.filter((photo) => photo.canDownload);
+  const blocked = photos.length - allowed.length;
+  const run = (work: () => Promise<string | null>) => {
+    setBusy(true);
+    setNotice(null);
+    void work()
+      .then(setNotice)
+      .catch((problem: unknown) => {
+        if (problem instanceof DOMException && problem.name === "AbortError") return;
+        setNotice(message(problem));
+      })
+      .finally(() => {
+        setBusy(false);
+      });
+  };
+  const noDownloads = "The organizer has not allowed downloads of these photos.";
+  const skipped = blocked ? ` ${String(blocked)} could not be saved: downloads are not allowed.` : "";
+  return (
+    <TitledScreen
+      base={base}
+      active="home"
+      back={base}
+      left={<BackButton onClick={onBack} />}
+      tape={["SAVE OR SHARE"]}
+      title={`${countLabel(photos.length)} selected`}
+    >
+      <div className="fan-share-stack">
+        {photos.slice(0, 3).map((photo, index) => (
+          <span key={photo.photoId} className={`fan-share-photo p${String(index + 1)}`}>
+            <img src={photo.previewUrl ?? ""} alt="Selected festival photo" referrerPolicy="no-referrer" />
+            <img className="fan-edge-cut" src={`/ui/share-cut-${String(index + 1)}.svg`} alt="" />
+            <span className="fan-pick">{index + 1}</span>
+          </span>
+        ))}
+      </div>
+      <div className="fan-share-card">
+        <img className="fan-shape" src="/ui/share-fill-yellow.svg" alt="" />
+        <img className="fan-shape" src="/ui/share-texture-waves.svg" alt="" />
+        <p className="fan-kicker">READY TO GO</p>
+        <h2>Save or share your {countLabel(photos.length)}</h2>
+        <p className="fan-share-sub">Private until you share them.</p>
+      </div>
+      {notice && (
+        <p className="fan-note" role="status">
+          {notice}
+        </p>
+      )}
+      <div className="fan-actions fan-share-actions">
+        <button
+          type="button"
+          className="fan-button primary"
+          disabled={busy}
+          onClick={() => {
+            run(async () => {
+              if (!allowed.length) return noDownloads;
+              for (const file of await blobs(search, allowed)) {
+                const link = document.createElement("a");
+                link.href = URL.createObjectURL(file);
+                link.download = file.name;
+                link.click();
+                setTimeout(() => {
+                  URL.revokeObjectURL(link.href);
+                }, 1000);
+              }
+              return `Saved ${String(allowed.length)} photos.${skipped}`;
+            });
+          }}
+        >
+          Save to phone
+        </button>
+        <button
+          type="button"
+          className="fan-button pink"
+          disabled={busy}
+          onClick={() => {
+            run(async () => {
+              if (!allowed.length) return noDownloads;
+              const files = await blobs(search, allowed);
+              if (!("canShare" in navigator) || !navigator.canShare({ files }))
+                return "Sharing photos is not supported on this device. Save them first.";
+              await navigator.share({ files });
+              return skipped.trim() || null;
+            });
+          }}
+        >
+          Share to Instagram
+        </button>
+        <button
+          type="button"
+          className="fan-button secondary"
+          disabled={busy}
+          onClick={() => {
+            run(async () => {
+              await navigator.clipboard.writeText(`${location.origin}${base}`);
+              return "Festival link copied.";
+            });
+          }}
+        >
+          Copy link
+        </button>
+      </div>
+    </TitledScreen>
+  );
+}

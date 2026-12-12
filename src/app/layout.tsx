@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { Providers } from "@/ui/session";
 import "./street-pink.css";
+import "./fan.css";
 
 export const metadata: Metadata = {
   title: { default: "FestivalLens AI", template: "%s · FestivalLens" },
