@@ -6,7 +6,6 @@ import { errors } from "@/shared/errors/app-error";
 export const discoveryInput = z.object({
   eligible: z.boolean(),
   publicMatching: z.boolean().default(false),
-  allowDownload: z.boolean().default(false),
   rightsConfirmed: z.literal(true),
   audience: z
     .array(z.string().regex(/^(user|guest):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/))
@@ -27,8 +26,8 @@ export async function setDiscovery(
     p_eligible: input.eligible,
     p_audience: [...new Set([...input.audience, ...(input.publicMatching ? ["festival"] : [])])],
   };
-  let { error } = await serviceDb().rpc("set_photo_discovery", { ...args, p_download: input.allowDownload });
-  // The older private-pilot RPC has no download parameter. Preserve its preview-only access.
+  let { error } = await serviceDb().rpc("set_photo_discovery", { ...args, p_download: input.eligible });
+  // The older private-pilot RPC has no download parameter.
   if (error?.code === "PGRST202") ({ error } = await serviceDb().rpc("set_photo_discovery", args));
   if (error?.code === "P0002") throw errors.notFound("Photo");
   if (error?.code === "22023") throw errors.conflict("Photo must be approved and completely processed.");

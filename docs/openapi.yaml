@@ -158,7 +158,7 @@ paths:
         - { name: photoId, in: path, required: true, schema: { type: string, format: uuid } }
       responses:
         "200":
-          description: Temporary DISPLAY download for an authorized result
+          description: Temporary DISPLAY download for any approved, authorized match
           content:
             application/json:
               schema:
@@ -186,7 +186,6 @@ paths:
               required: [eligible, rightsConfirmed, audience]
               properties:
                 eligible: { type: boolean }
-                allowDownload: { type: boolean, default: false }
                 publicMatching: { type: boolean, default: false }
                 rightsConfirmed: { const: true }
                 audience:

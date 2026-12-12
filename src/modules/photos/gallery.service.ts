@@ -290,11 +290,12 @@ export async function createDownload(
       .maybeSingle(),
     "Photo",
   );
+  if (photo.moderation_status !== "APPROVED") throw errors.notFound("Photo");
   const owns =
     (principal.kind === "user" && photo.uploader_user_id === principal.userId) ||
     (principal.kind === "guest" && photo.guest_session_id === principal.guestSessionId);
   let allowed = rights.isOrganizer || owns;
-  if (!allowed && rights.artistIds.length > 0 && photo.moderation_status === "APPROVED") {
+  if (!allowed && rights.artistIds.length > 0) {
     const { data } = await db
       .from("artist_photo_associations")
       .select("photo_id")

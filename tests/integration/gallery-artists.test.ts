@@ -210,6 +210,11 @@ describe("gallery, moderation and downloads", () => {
       403,
     );
 
+    const pending = await call(download.POST, "POST", "/x", {
+      params: { festivalId, photoId: photo.reviewed },
+      token: organizer,
+    });
+    expect(pending.status).toBe(404);
     const res = await call<{ moderationStatus: string }>(approve.POST, "POST", "/x", {
       params: { festivalId, photoId: photo.reviewed },
       token: organizer,

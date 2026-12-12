@@ -1289,3 +1289,10 @@ pgTAP `004` acoperă:
 
 - Build reușit. ESLint, TypeScript și Prettier au ieșit cu cod 0. Vitest a raportat 75 passed și 53 passed, pgTAP a raportat Files=7, Tests=117, Result: PASS, iar Playwright a raportat 16 passed (44.0s). La întreruperea simulată pe a doua poză au fost 4 tentative PUT pentru 3 fișiere și o singură inițializare a lotului. Selfie-ul sintetic de 3200 px a fost trimis la 1600 px, o singură dată, inclusiv după întreruperea confirmării. Loginul din challenge a revenit la /snap.
 - Verificare Vercel directă. GET / a dus la /auth/login, HEAD a răspuns 307. Am verificat panoul pentru organizator și admin. În Chromium cu latență 350 ms, 160000 B/s download și 64000 B/s upload, la 390×844, resursele /ui și /fonts au transferat 227557 octeți la deschiderea festivalului după login și 0 la revenire (24 din 24 în cache). Butonul principal a rămas la y=612, fără overflow orizontal. Consimțământul și uploadul s-au deschis. Nu am testat în rețeaua fizică a festivalului.
+
+## 2026-12-12 · Fotografii în admin și potriviri
+
+- git pull --ff-only a actualizat main de la c105860 la ca1e5db. Cu acordul proprietarului am modificat și componenta React din admin. Am păstrat validarea automată existentă și acțiunile pentru PENDING_REVIEW. Local IMAGE_VALIDATION_PROVIDER=mock. Nu am activat servicii externe.
+- ADR-021 și contract 2.0.0. Am eliminat condiția separată de download pentru potriviri inclusiv private, păstrând audiența. Am blocat descărcarea directă înainte de aprobare. Am actualizat OpenAPI, documentația și testele sintetice.
+- pnpm typecheck exit 0. pnpm test · 75 passed (75). Integrare face-search și gallery-artists · 12 passed (12). pnpm lint · 5 problems (5 errors, 0 warnings) în discover.tsx și scanner-loading.spec.ts, nemodificate. Prettier a semnalat două fișiere și le-am formatat. Nu am rulat E2E.
+- La cererea proprietarului am integrat origin/main (83e485f) prin rebase înainte de push. Am păstrat ambele completări din jurnal și lista de sarcini. După sincronizare pnpm lint a trecut cu exit 0.

@@ -249,7 +249,7 @@ Face-search status includes `pendingPhotos`, the number of eligible approved pho
 
 ## Festival collection and discovery v1.2.0
 
-Metadata v2.0.0 ignores GPS even in tagged originals. Gallery admission uses file, duplicate and safety checks. Optional capture time supports artist matching only. Organizer discovery PUT accepts allowDownload (default false). Results include canDownload. POST `/festivals/{festivalId}/face-searches/{searchId}/results/{photoId}/download` requires the active search owner, current audience and download grant. Returns photoId, url and expiresAt for DISPLAY only, or 404. Withdrawal blocks new links. Existing signed links expire at their original TTL.
+Metadata v2.0.0 ignores GPS even in tagged originals. Gallery admission uses file, duplicate and safety checks. Optional capture time supports artist matching only. Results include canDownload. POST `/festivals/{festivalId}/face-searches/{searchId}/results/{photoId}/download` requires the active search owner, current audience and approved match. Returns photoId, url and expiresAt for DISPLAY only, or 404. Withdrawal blocks new links. Existing signed links expire at their original TTL.
 
 ## Device presence v1.1.0
 
@@ -257,8 +257,8 @@ Challenge creation requires location {latitude, longitude, accuracyMeters, obser
 
 ## Public guest matching v1.3.0
 
-Selfie upload, matching and authorized result downloads accept festival guest sessions without account login. Organizer discovery PUT accepts publicMatching (default false). When enabled, matching participants in this festival can view the photo without individual audience grants. Internally the audience contains the reserved festival marker. A photo must still be approved, eligible and matched. Downloads still require allowDownload. Challenges and rewards require an account. Existing private grants are preserved.
+Selfie upload, matching and authorized result downloads accept festival guest sessions without account login. Organizer discovery PUT accepts publicMatching (default false). When enabled, matching participants in this festival can view the photo without individual audience grants. Internally the audience contains the reserved festival marker. A photo must still be approved, eligible and matched. Challenges and rewards require an account. Existing private grants are preserved.
 
-On older schemas without face_search_download, search previews remain available. canDownload is false and result download is denied until the access migration is applied. Missing permission evidence never grants access.
+Discovery v2.0.0 returns canDownload=true for every authorized match, including private matches. Legacy allowDownload is ignored. Direct photo downloads require approval and existing access rights.
 
 Camera UI update (ADR-020, 2026-12-12): the public browser captures one JPEG on explicit confirmation and submits `frames: 1` through the same flow as file upload. No browser face model, head-turn sequence or additional endpoint is required. Existing 1–5-frame clients remain supported by contract v1.3.0; server face-count checks, ownership, consent, expiry and deletion remain in force.

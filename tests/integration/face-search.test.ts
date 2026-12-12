@@ -95,13 +95,7 @@ it("matches only eligible photos, enforces ownership and removes results on with
     searchResults(festivalId, created.searchId, { ...principal, userId: SEED.users.organizerB }, 30),
   ).rejects.toMatchObject({ code: "NOT_FOUND" });
   const download = () => downloadMatch(festivalId, created.searchId, photoId, principal);
-  await expect(download()).rejects.toMatchObject({ code: "NOT_FOUND" });
-  const enabled = await call(setPolicy, "PUT", "/discovery", {
-    params,
-    token: await accessToken(SEED.emails.organizerA),
-    body: { ...policy, allowDownload: true },
-  });
-  expect(enabled.status).toBe(200);
+  expect(results.items.find((row) => row.photoId === photoId)?.canDownload).toBe(true);
   const response = await fetch((await download()).url);
   expect(response.status).toBe(200);
   expect(response.headers.get("content-disposition")).toContain("attachment");
@@ -143,7 +137,7 @@ it("matches only eligible photos, enforces ownership and removes results on with
       await call(setPolicy, "PUT", "/discovery", {
         params,
         token: await accessToken(SEED.emails.organizerA),
-        body: { ...policy, audience: [], publicMatching: true, allowDownload: true },
+        body: { ...policy, audience: [], publicMatching: true },
       })
     ).status,
   ).toBe(200);

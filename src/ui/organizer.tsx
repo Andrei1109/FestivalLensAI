@@ -593,47 +593,7 @@ function Photos({ id, section }: { id: string; section: string }) {
           location.assign(result.url);
         }}
         action={(item) =>
-          item.moderationStatus === "PENDING_REVIEW" ? (
-            <ReviewActions base={base} photo={item} />
-          ) : item.moderationStatus === "APPROVED" || item.moderationStatus === "PENDING" ? (
-            <details>
-              <summary>Moderation actions</summary>
-              {item.moderationStatus === "PENDING" &&
-                (["approve", "reject"] as const).map((action) => (
-                  <ActionForm
-                    key={action}
-                    path={`${base}/photos/${item.photoId}/${action}`}
-                    title={action === "approve" ? "Approve" : "Reject"}
-                    fields={[field("reason", "Reason", "textarea")]}
-                    confirmText="Confirm this moderation decision?"
-                  />
-                ))}
-              {item.moderationStatus === "APPROVED" && (
-                <>
-                  <ActionForm
-                    path={`${base}/photos/${item.photoId}/hide`}
-                    title="Hide"
-                    fields={[field("reason", "Reason", "textarea")]}
-                    confirmText="Hide this photo?"
-                  />
-                  <ActionForm
-                    path={`${base}/photos/${item.photoId}/discovery`}
-                    method="PUT"
-                    title="Update visibility"
-                    fields={[
-                      field("eligible", "Eligible for search", "checkbox"),
-                      field("publicMatching", "Allow guests to find matches at this festival", "checkbox"),
-                      field("allowDownload", "Allow listed participants to download matches", "checkbox"),
-                      field("rightsConfirmed", "I have the rights to this photo", "checkbox"),
-                      field("audience", "User or guest identifiers (user:… or guest:…)", "list"),
-                    ]}
-                    fixed={{ audience: [] }}
-                    confirmText="Replace access permissions for this photo?"
-                  />
-                </>
-              )}
-            </details>
-          ) : null
+          item.moderationStatus === "PENDING_REVIEW" ? <ReviewActions base={base} photo={item} /> : null
         }
       />
       {data.data?.nextCursor && (

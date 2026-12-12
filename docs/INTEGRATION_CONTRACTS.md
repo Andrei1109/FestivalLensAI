@@ -100,3 +100,7 @@ Challenge rule schema v2 requires a visual objective. Stored v1 rules are read w
 ## Public guest matching v1.3.0
 
 Selfie upload, matching and authorized result downloads accept festival guest sessions without account login. Organizer discovery PUT accepts publicMatching (default false). When enabled, matching participants in this festival can view the photo without individual audience grants. Internally the audience contains the reserved festival marker. A photo must still be approved, eligible and matched. Downloads still require allowDownload. Challenges and rewards require an account. Existing private grants are preserved.
+
+## Face discovery v2.0.0 · 2026-12-12
+
+Breaking change. All visible approved matches are downloadable, including existing private matches. Legacy allowDownload and face_search_download no longer restrict access. Audience, ownership, approval and consent checks still apply. Direct downloads require approval even for organizers and uploaders.
