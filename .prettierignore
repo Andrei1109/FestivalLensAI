@@ -5,3 +5,5 @@ pnpm-lock.yaml
 supabase/.temp
 supabase/.branches
 src/shared/database/database.types.ts
+
+public/face-scan/

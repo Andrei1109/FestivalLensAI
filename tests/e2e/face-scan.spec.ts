@@ -15,7 +15,7 @@ test.skip(!process.env.FACE_SCAN_Y4M, "FACE_SCAN_Y4M is not set");
 
 test("guided live scan captures five poses and completes the search", async ({ page }) => {
   test.setTimeout(150_000);
-  await page.route("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@*/wasm/*", (route) => {
+  await page.route("**/face-scan/mediapipe-1.4.0/*", (route) => {
     const name = new URL(route.request().url()).pathname.split("/").pop() ?? "";
     return route.fulfill({
       body: readFileSync(join(wasmDir, name)),
@@ -24,7 +24,7 @@ test("guided live scan captures five poses and completes the search", async ({ p
   });
   const model = process.env.FACE_SCAN_MODEL;
   if (model) {
-    await page.route("https://storage.googleapis.com/mediapipe-models/**", (route) =>
+    await page.route("**/face-scan/face_landmarker.task", (route) =>
       route.fulfill({ body: readFileSync(model), contentType: "application/octet-stream" }),
     );
   }

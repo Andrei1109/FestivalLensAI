@@ -258,3 +258,5 @@ Challenge creation requires location {latitude, longitude, accuracyMeters, obser
 ## Public guest matching v1.3.0
 
 Selfie upload, matching and authorized result downloads accept festival guest sessions without account login. Organizer discovery PUT accepts publicMatching (default false). When enabled, matching participants in this festival can view the photo without individual audience grants. Internally the audience contains the reserved festival marker. A photo must still be approved, eligible and matched. Downloads still require allowDownload. Challenges and rewards require an account. Existing private grants are preserved.
+
+On older schemas without face_search_download, search previews remain available. canDownload is false and result download is denied until the access migration is applied. Missing permission evidence never grants access.

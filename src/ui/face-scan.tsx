@@ -7,10 +7,8 @@ import type { FaceLandmarker, NormalizedLandmark } from "@mediapipe/tasks-vision
  * head; no video leaves the device. When the head reaches each requested pose, one frame is captured
  * automatically. Only these frames are uploaded; matching happens on the server (OpenCV YuNet/SFace).
  */
-const MEDIAPIPE_VERSION = "1.4.0";
-const WASM_URL = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MEDIAPIPE_VERSION}/wasm`;
-const MODEL_URL =
-  "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task";
+const WASM_URL = "/face-scan/mediapipe-1.4.0";
+const MODEL_URL = "/face-scan/face_landmarker.task";
 
 /** Landmarks of the face mesh: nose tip and the two face edges at cheek height. */
 const NOSE = 1;
@@ -109,12 +107,35 @@ export function FaceScan({ onDone, onCancel }: { onDone: (frames: File[]) => voi
     let side: number | null = null;
     let busy = false;
 
+    const release = () => {
+      cancelAnimationFrame(raf);
+      stream?.getTracks().forEach((track) => {
+        track.stop();
+      });
+      landmarker?.close();
+      landmarker = null;
+    };
+    const fail = (message: string) => {
+      if (life.stopped) return;
+      life.stopped = true;
+      release();
+      setFailed(message);
+    };
+    const startupTimer = window.setTimeout(() => {
+      fail("Încărcarea scanerului durează prea mult. Poți continua cu un selfie încărcat din telefon.");
+    }, 45000);
     const tick = () => {
       if (life.stopped || !landmarker || !video.current) return;
       const element = video.current;
       const current = ORDER[step];
       if (element.readyState >= 2 && current && !busy) {
-        const faces = landmarker.detectForVideo(element, performance.now()).faceLandmarks;
+        let faces: NormalizedLandmark[][];
+        try {
+          faces = landmarker.detectForVideo(element, performance.now()).faceLandmarks;
+        } catch {
+          fail("Detectorul nu poate procesa camera. Încarcă un selfie din telefon.");
+          return;
+        }
         const pose = faces.length === 1 && faces[0] ? headTurn(faces[0]) : null;
         let ok = false;
         if (faces.length === 0) setHint("Nu se vede nicio față.");
@@ -132,6 +153,7 @@ export function FaceScan({ onDone, onCancel }: { onDone: (frames: File[]) => voi
           busy = true;
           void grab(element, step)
             .then((file) => {
+              if (isStopped()) return;
               frames.push(file);
               step += 1;
               setDone(step);
@@ -140,7 +162,7 @@ export function FaceScan({ onDone, onCancel }: { onDone: (frames: File[]) => voi
               else finish.current(frames);
             })
             .catch((error: unknown) => {
-              setFailed(error instanceof Error ? error.message : "Captura a eșuat.");
+              fail(error instanceof Error ? error.message : "Captura a eșuat.");
             })
             .finally(() => {
               busy = false;
@@ -159,42 +181,57 @@ export function FaceScan({ onDone, onCancel }: { onDone: (frames: File[]) => voi
           video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } },
           audio: false,
         });
-        if (isStopped() || !video.current) return;
+        if (isStopped() || !video.current) {
+          release();
+          return;
+        }
         video.current.srcObject = stream;
         await video.current.play();
         setMessage("Se încarcă detectorul de față…");
         const vision = await import("@mediapipe/tasks-vision");
+        if (isStopped()) return;
         const fileset = await vision.FilesetResolver.forVisionTasks(WASM_URL);
+        if (isStopped()) return;
+        setMessage("Se încarcă modelul de scanare…");
+        const model = await fetch(MODEL_URL, { signal: AbortSignal.timeout(30000) });
+        if (!model.ok)
+          throw new Error("Modelul de scanare nu este disponibil. Încarcă un selfie din telefon.");
+        const modelAssetBuffer = new Uint8Array(await model.arrayBuffer());
+        if (isStopped()) return;
         landmarker = await vision.FaceLandmarker.createFromOptions(fileset, {
-          baseOptions: { modelAssetPath: MODEL_URL },
+          baseOptions: { modelAssetBuffer },
           runningMode: "VIDEO",
           numFaces: 2,
         });
-        if (isStopped()) return;
+        if (isStopped()) {
+          release();
+          return;
+        }
+        clearTimeout(startupTimer);
         setMessage(instruction("front", firstSide, null));
         raf = requestAnimationFrame(tick);
       } catch (error) {
-        setFailed(
+        clearTimeout(startupTimer);
+        fail(
           error instanceof DOMException && error.name === "NotAllowedError"
             ? "Accesul la cameră a fost refuzat."
             : error instanceof DOMException && error.name === "NotFoundError"
               ? "Nu am găsit nicio cameră pe acest dispozitiv."
               : error instanceof DOMException && error.name === "NotReadableError"
                 ? "Camera este folosită de altă aplicație."
-                : error instanceof Error
-                  ? error.message
-                  : "Camera nu a putut fi pornită.",
+                : error instanceof DOMException && ["TimeoutError", "AbortError"].includes(error.name)
+                  ? "Modelul de scanare nu s-a încărcat la timp. Încarcă un selfie din telefon."
+                  : error instanceof Error
+                    ? error.message
+                    : "Camera nu a putut fi pornită.",
         );
       }
     })();
 
     return () => {
       life.stopped = true;
-      cancelAnimationFrame(raf);
-      stream?.getTracks().forEach((track) => {
-        track.stop();
-      });
-      landmarker?.close();
+      clearTimeout(startupTimer);
+      release();
     };
   }, []);
 
@@ -219,7 +256,7 @@ export function FaceScan({ onDone, onCancel }: { onDone: (frames: File[]) => voi
         căutare.
       </p>
       <button type="button" className="button outline" onClick={onCancel}>
-        {failed ? "Înapoi" : "Renunță"}
+        {failed ? "Încarcă un selfie din telefon" : "Renunță"}
       </button>
     </section>
   );

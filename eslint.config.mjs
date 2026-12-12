@@ -8,6 +8,7 @@ export default tseslint.config(
     ignores: [
       ".next/**",
       "node_modules/**",
+      "public/face-scan/**",
       "coverage/**",
       "supabase/.temp/**",
       "next-env.d.ts",

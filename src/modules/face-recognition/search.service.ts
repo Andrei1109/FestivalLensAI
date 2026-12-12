@@ -233,7 +233,7 @@ export async function getSearch(festivalId: string, id: string, principal: Princ
 function visibleMatches(festivalId: string, id: string, principal: Principal) {
   return serviceDb()
     .from("face_search_results")
-    .select("photo_id, created_at, photos!inner(id,face_search_download)")
+    .select("photo_id, created_at, photos!inner(id)")
     .eq("search_id", id)
     .eq("festival_id", festivalId)
     .eq("photos.face_search_eligible", true)
@@ -243,6 +243,18 @@ function visibleMatches(festivalId: string, id: string, principal: Principal) {
       `face_search_audience.cs.{festival},face_search_audience.cs.{${principal.kind === "user" ? `user:${principal.userId}` : `guest:${owner(principal).id}`}}`,
       { referencedTable: "photos" },
     );
+}
+
+/** Older deployments can serve matched previews before the download grant migration is applied. */
+async function downloadPermissions(photoIds: string[]): Promise<Set<string>> {
+  if (!photoIds.length) return new Set();
+  const { data, error } = await serviceDb()
+    .from("photos")
+    .select("id,face_search_download")
+    .in("id", photoIds);
+  if (error?.code === "42703" || error?.code === "PGRST204") return new Set();
+  if (error) throw errors.dependencyUnavailable("Could not load download permissions.", error);
+  return new Set(data.filter((p) => p.face_search_download).map((p) => p.id));
 }
 
 export async function downloadMatch(festivalId: string, id: string, photoId: string, principal: Principal) {
@@ -255,7 +267,7 @@ export async function downloadMatch(festivalId: string, id: string, photoId: str
       await visibleMatches(festivalId, id, principal).eq("photo_id", photoId).maybeSingle(),
       "Photo",
     );
-    if (!match.photos.face_search_download) throw errors.notFound("Photo");
+    if (!(await downloadPermissions([match.photo_id])).has(photoId)) throw errors.notFound("Photo");
   }
   await authorize();
   const link = await storage().createTemporaryAccessUrl(
@@ -285,6 +297,7 @@ export async function searchResults(
     .limit(limit + 1);
   if (cursor) query.or(`created_at.lt.${cursor.t},and(created_at.eq.${cursor.t},photo_id.lt.${cursor.id})`);
   const rows = must(await query);
+  const downloadable = await downloadPermissions(rows.slice(0, limit).map((r) => r.photo_id));
   const urls = await storage().createTemporaryAccessUrls(
     rows.slice(0, limit).map((row) => derivativeRef(festivalId, row.photo_id, "PREVIEW")),
     getEnv().DOWNLOAD_URL_TTL_SECONDS,
@@ -296,7 +309,7 @@ export async function searchResults(
     limit,
     (row) => ({
       photoId: row.photo_id,
-      canDownload: row.photos.face_search_download,
+      canDownload: downloadable.has(row.photo_id),
       previewUrl: byPhoto.get(row.photo_id) ?? null,
     }),
     (row) => ({ t: new Date(row.created_at).toISOString(), id: row.photo_id }),
