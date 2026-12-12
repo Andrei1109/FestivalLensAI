@@ -56,6 +56,8 @@ export function FanMotion() {
   const path = usePathname();
   const [wipe, setWipe] = useState<{ title: string; line: string } | null>(null);
   const forward = useRef(false);
+  const pending = useRef<number | undefined>(undefined);
+  const [waiting, setWaiting] = useState(false);
   useEffect(() => {
     function press(event: MouseEvent) {
       if (reduce() || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey)
@@ -84,6 +86,10 @@ export function FanMotion() {
         !target.download &&
         target.pathname !== location.pathname
       ) {
+        window.clearTimeout(pending.current);
+        pending.current = window.setTimeout(() => {
+          setWaiting(true);
+        }, 450);
         forward.current = !target.matches('[aria-label^="Back"],[aria-label^="Close"],.fan-title-link');
       }
     }
@@ -94,11 +100,14 @@ export function FanMotion() {
     document.addEventListener("click", press, true);
     window.addEventListener("popstate", back);
     return () => {
+      window.clearTimeout(pending.current);
       document.removeEventListener("click", press, true);
       window.removeEventListener("popstate", back);
     };
   }, []);
   useEffect(() => {
+    window.clearTimeout(pending.current);
+    setWaiting(false);
     const title = destination(path);
     const show = forward.current && title && !reduce();
     forward.current = false;
@@ -115,6 +124,12 @@ export function FanMotion() {
       window.clearTimeout(timer);
     };
   }, [path]);
+  if (waiting)
+    return (
+      <div className="fan-route-wait" role="status">
+        Loading…
+      </div>
+    );
   if (!wipe) return null;
   return (
     <div key={path} className="fan-wipe" aria-hidden="true">

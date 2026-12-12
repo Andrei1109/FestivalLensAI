@@ -33,14 +33,7 @@ export function FanScreen({
 }
 
 /** Home (249:3311). */
-export function FanHome({ base, festivalId }: { base: string; festivalId: string }) {
-  const participant = useParticipant(festivalId);
-  const recent = useQuery({
-    queryKey: ["fan-recent", festivalId, participant.principal],
-    queryFn: () => participant.call<PageData<Photo>>(`/festivals/${festivalId}/photos/mine?limit=3`),
-    enabled: Boolean(participant.principal),
-  });
-  const tiles = (recent.data?.items ?? []).filter((photo) => photo.thumbnailUrl).slice(0, 3);
+export function FanHome({ base, festivalId }: { base: string; festivalId?: string | undefined }) {
   return (
     <FanScreen base={base} active="home">
       <Intro />
@@ -118,33 +111,42 @@ export function FanHome({ base, festivalId }: { base: string; festivalId: string
             <img className="fan-tile-arrow" src="/ui/arrow-white-20.svg" alt="" width={20} height={20} />
           </Link>
         </div>
-        {tiles.length > 0 && (
-          <>
-            {" "}
-            <div className="fan-row-head">
-              <h2>Your photos</h2>
-              <Link href={`${base}/gallery`}>See all →</Link>
-            </div>
-            <Link className="fan-strip" href={`${base}/gallery`} aria-label="Open the festival gallery">
-              {tiles.map((photo) => {
-                return photo.thumbnailUrl ? (
-                  <img
-                    key={photo.photoId}
-                    src={photo.thumbnailUrl}
-                    alt=""
-                    referrerPolicy="no-referrer"
-                    loading="lazy"
-                  />
-                ) : null;
-              })}
-            </Link>
-          </>
-        )}
+        {festivalId && <RecentPhotos base={base} festivalId={festivalId} />}
       </section>
     </FanScreen>
   );
 }
 
+function RecentPhotos({ base, festivalId }: { base: string; festivalId: string }) {
+  const participant = useParticipant(festivalId);
+  const recent = useQuery({
+    queryKey: ["fan-recent", festivalId, participant.principal],
+    queryFn: () => participant.call<PageData<Photo>>(`/festivals/${festivalId}/photos/mine?limit=3`),
+    enabled: Boolean(participant.principal),
+  });
+  const tiles = (recent.data?.items ?? []).filter((photo) => photo.thumbnailUrl).slice(0, 3);
+  return tiles.length > 0 ? (
+    <>
+      <div className="fan-row-head">
+        <h2>Your photos</h2>
+        <Link href={`${base}/gallery`}>See all →</Link>
+      </div>
+      <Link className="fan-strip" href={`${base}/gallery`} aria-label="Open the festival gallery">
+        {tiles.map((photo) => {
+          return photo.thumbnailUrl ? (
+            <img
+              key={photo.photoId}
+              src={photo.thumbnailUrl}
+              alt=""
+              referrerPolicy="no-referrer"
+              loading="lazy"
+            />
+          ) : null;
+        })}
+      </Link>
+    </>
+  ) : null;
+}
 const menuRows = [
   ["Find my photos", "/find-photos", "camera-pink", "pink", 7],
   ["Upload photos", "/upload", "upload-white", "white-a", 7],

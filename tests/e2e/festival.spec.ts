@@ -22,15 +22,14 @@ async function token(api: APIRequestContext, email: string) {
 test("festival entry works at a mobile viewport", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
-  await page.getByLabel("Festival link or code").fill("festival-a");
-  await page.getByRole("button", { name: "Open festival" }).click();
+  await page.getByRole("button", { name: "Skip introduction" }).click();
+  await expect(page.locator(".fan-polaroid")).toHaveCount(3);
+  await expect(page.getByLabel("Festival link or code")).toHaveCount(0);
   // Fan UI v2 (Figma section 220:20881) is in English.
   await expect(page.getByRole("heading", { name: /Find yourself/ })).toBeVisible();
   await expect(page.getByRole("link", { name: "Find my photos" })).toBeVisible();
   await expect(page.getByRole("link", { name: /Upload\s+photos/ })).toBeVisible();
-  await page.goto("/");
-  await page.getByLabel("Festival link or code").fill("festival-a");
-  await page.getByRole("button", { name: "Find my photos", exact: true }).click();
+  await page.locator(".fan-find").click();
   await expect(page).toHaveURL(/\/f\/festival-a\/find-photos$/);
   await expect(page.getByRole("heading", { name: "Before your selfie" })).toBeVisible();
   await page.goto("/f/nonexistent-festival");

@@ -3,7 +3,7 @@ import { useQueries } from "@tanstack/react-query";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import type { ChangeEvent } from "react";
-import { mutation, transfer } from "../http";
+import { ApiError, mutation, transfer } from "../http";
 import type { SignedUpload } from "../http";
 import { useParticipant } from "../festival";
 import { TitledScreen } from "./browse";
@@ -55,6 +55,9 @@ export function FanUpload({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const urls = useRef<string[]>([]);
+  const pending = useRef<{ selection: string; key: string; done: Set<string> } | null>(null);
+  const sending = useRef(false);
+  const [progress, setProgress] = useState("");
   useEffect(
     () => () => {
       urls.current.forEach((url) => {
@@ -79,7 +82,13 @@ export function FanUpload({
 
   async function upload(accepted: boolean, artist: boolean) {
     const chosen = picked.filter((item) => item.selected);
-    if (!chosen.length) return;
+    if (!chosen.length || sending.current) return;
+    sending.current = true;
+    const selection = JSON.stringify([accepted, artist, ...chosen.map((item) => item.key)]);
+    if (pending.current?.selection !== selection)
+      pending.current = { selection, key: crypto.randomUUID(), done: new Set() };
+    const attempt = pending.current;
+    setProgress("Preparing upload…");
     setBusy(true);
     setError(null);
     try {
@@ -94,26 +103,52 @@ export function FanUpload({
             termsVersion: version,
             allowArtistPublication: artist,
           },
-          crypto.randomUUID(),
+          attempt.key,
         ),
       );
       const delivered: Sent[] = [];
-      for (const [index, item] of batch.items.entries()) {
-        const pick = chosen[index];
-        if (!pick) continue;
-        try {
-          if (item.upload) await transfer(item.upload, pick.file);
-          delivered.push({ photoId: item.photoId, name: pick.file.name, url: pick.url });
-        } catch {
-          // Files that did not transfer are left out; the others still go through the check.
+      let index = 0;
+      let failed = false;
+      const update = () => {
+        setProgress("Uploading " + String(attempt.done.size) + " of " + String(chosen.length) + "…");
+      };
+      update();
+      const worker = async () => {
+        while (!failed && index < batch.items.length) {
+          const n = index++;
+          const item = batch.items[n],
+            pick = chosen[n];
+          if (!item || !pick) {
+            failed = true;
+            return;
+          }
+          if (item.upload && !attempt.done.has(item.photoId)) {
+            try {
+              await transfer(item.upload, pick.file);
+            } catch (problem) {
+              if (!(problem instanceof ApiError && problem.status === 409)) {
+                failed = true;
+                return;
+              }
+            }
+          }
+          attempt.done.add(item.photoId);
+          delivered[n] = { photoId: item.photoId, name: pick.file.name, url: pick.url };
+          update();
         }
-      }
-      if (!delivered.length) throw new Error("The photos did not upload. Try again.");
+      };
+      // Keep upload order stable, with at most two concurrent transfers.
+      await Promise.all([worker(), worker()]);
+      if (failed || delivered.length !== chosen.length)
+        throw new Error("Upload interrupted. Tap upload to resume the remaining photos.");
+      setProgress("Finishing upload…");
       await participant.call(`${api}/${batch.uploadId}/complete`, mutation("POST"));
+      pending.current = null;
       setSent(delivered);
     } catch (problem) {
       setError(problem);
     } finally {
+      sending.current = false;
       setBusy(false);
     }
   }
@@ -126,6 +161,9 @@ export function FanUpload({
         participant={participant}
         sent={sent}
         onMore={() => {
+          urls.current.splice(0).forEach((url) => {
+            URL.revokeObjectURL(url);
+          });
           setPicked([]);
           setSent(null);
         }}
@@ -144,6 +182,7 @@ export function FanUpload({
     <Pick
       base={base}
       picked={picked}
+      progress={progress}
       busy={busy || !participant.ready}
       error={error ? message(error) : null}
       onAdd={add}
@@ -161,6 +200,7 @@ export function FanUpload({
 function Pick({
   base,
   picked,
+  progress,
   busy,
   error,
   onAdd,
@@ -169,6 +209,7 @@ function Pick({
 }: {
   base: string;
   picked: Picked[];
+  progress: string;
   busy: boolean;
   error: string | null;
   onAdd: (files: File[]) => void;
@@ -310,13 +351,14 @@ function Pick({
         <button
           type="button"
           className="fan-button primary"
+          aria-live="polite"
           disabled={busy || !order.length || !accepted}
           onClick={() => {
             onUpload(accepted, artist);
           }}
         >
           {busy && order.length
-            ? "Uploading…"
+            ? progress || "Uploading…"
             : order.length
               ? `Upload ${plural(order.length)}`
               : "Pick photos"}

@@ -159,3 +159,42 @@ test("guest camera capture submits once and completes the real search pipeline",
     await browser.close();
   }
 });
+
+test("large picker selfie retries completion without another transfer or a false empty gallery", async ({
+  page,
+  baseURL,
+}) => {
+  const sharp = (await import("sharp")).default;
+  const buffer = await sharp({ create: { width: 3200, height: 2000, channels: 3, background: "#ff4db3" } })
+    .png()
+    .toBuffer();
+  let puts = 0,
+    completes = 0;
+  let sent: Buffer | null = null;
+  page.on("request", (r) => {
+    if (r.method() === "PUT") {
+      puts++;
+      sent = r.postDataBuffer();
+    }
+  });
+  await page.route("**/face-searches/*/complete", async (route) => {
+    if (++completes === 1) await route.abort();
+    else await route.continue();
+  });
+  await openCamera(page, baseURL);
+  await page.getByLabel("Upload a selfie").setInputFiles({ name: "test.png", mimeType: "image/png", buffer });
+  await expect(page.getByText("Upload paused")).toBeVisible();
+  expect(puts).toBe(1);
+  if (!sent) throw new Error("Missing transfer");
+  const metadata = await sharp(sent).metadata();
+  expect(metadata.width).toBe(1600);
+  expect(metadata.format).toBe("jpeg");
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(
+    page.getByRole("heading", { name: /No photos|Try that again|[1-9]\d* photos? of you/ }),
+  ).toBeVisible({ timeout: 45000 });
+  expect(puts).toBe(1);
+  expect(completes).toBe(2);
+  await page.goBack();
+  await expect(page).not.toHaveURL(/\/selfie$/);
+});

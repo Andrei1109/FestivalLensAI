@@ -1,5 +1,5 @@
 "use client";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import type { ChangeEvent } from "react";
@@ -10,6 +10,7 @@ import { cameraIssueText, useCamera } from "../face-scan";
 import Link from "next/link";
 import { BackButton, BackLink, PosterTape } from "./kit";
 import { TitledScreen } from "./browse";
+import { prepareSelfie } from "./selfie";
 import { FanError, FanOffline, isOffline } from "./states";
 
 /**
@@ -43,16 +44,19 @@ function useSearch(festivalId: string) {
   const key = `${prefix}${participant.principal ?? "none"}`;
   const api = `/festivals/${festivalId}/face-searches`;
   const [job, setJob] = useState<string | null>(null);
-  const [loaded, setLoaded] = useState(false);
+  const [ownerKey, setOwnerKey] = useState("");
+  const loaded = ownerKey === key;
   useEffect(() => {
     setJob(participant.principal ? sessionStorage.getItem(key) : null);
-    setLoaded(true);
+    setOwnerKey(key);
   }, [key, participant.principal]);
   const check = useQuery({
     queryKey: ["search", festivalId, participant.principal, job],
     queryFn: () => participant.call<Search>(`${api}/${job ?? ""}`),
-    enabled: Boolean(job && participant.principal),
-    refetchInterval: (query) => (query.state.data?.status === "PROCESSING" ? 2200 : false),
+    enabled: Boolean(loaded && job && participant.principal),
+    retry: (count, error) => count < 2 && (!(error instanceof ApiError) || error.status >= 500),
+    refetchInterval: (query) =>
+      query.state.data?.status === "PROCESSING" ? (query.state.dataUpdateCount < 5 ? 2000 : 6000) : false,
   });
   const forget = () => {
     sessionStorage.removeItem(key);
@@ -97,6 +101,12 @@ export function FanFindPhotos({
 }) {
   const search = useSearch(festivalId);
   const [frame, setFrame] = useState<string | null>(null);
+  useEffect(
+    () => () => {
+      if (frame) URL.revokeObjectURL(frame);
+    },
+    [frame],
+  );
   if (!enabled)
     return (
       <FanError
@@ -122,16 +132,13 @@ export function FanFindPhotos({
         version={version}
         search={search}
         onFrame={(file) => {
-          setFrame((old) => {
-            if (old) URL.revokeObjectURL(old);
-            return URL.createObjectURL(file);
-          });
+          setFrame(URL.createObjectURL(file));
         }}
       />
     );
-  if (!search.loaded) return null;
+  if (!search.loaded || !search.participant.ready) return <SearchLoading base={base} />;
   if (!search.job) return <Consent base={base} festivalId={festivalId} version={version} search={search} />;
-  if (isOffline(search.check.error))
+  if (search.check.isPaused || isOffline(search.check.error))
     return (
       <FanOffline
         base={base}
@@ -264,48 +271,81 @@ function Selfie({
   const [scanning, setScanning] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const attempt = useRef("");
+  const attempt = useRef<{ key: string; file: File; uploaded: boolean } | null>(null);
+  const lock = useRef(false);
+  const [stage, setStage] = useState("");
+  const [preview, setPreview] = useState<string | null>(null);
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+  useEffect(
+    () => () => {
+      if (preview) URL.revokeObjectURL(preview);
+    },
+    [preview],
+  );
   const picker = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (sessionStorage.getItem(consentKey(festivalId)) !== version) router.replace(`${base}/find-photos`);
     else setScanning(true);
   }, [base, festivalId, router, version]);
 
-  function submit(files: File[]) {
-    const first = files[0];
-    if (!first) return;
+  async function submit(source?: File, fromPicker = false) {
+    if (lock.current || !search.participant.ready) return;
+    lock.current = true;
     setBusy(true);
     setError(null);
-    onFrame(first);
-    attempt.current ||= crypto.randomUUID();
     const { participant, api } = search;
-    void participant
-      .call<Search>(
+    try {
+      if (source) {
+        attempt.current = null;
+        setPreview(null);
+        setStage("Preparing your photo…");
+        const file = fromPicker ? await prepareSelfie(source) : source;
+        if (!alive.current) return;
+        setPreview(URL.createObjectURL(file));
+        attempt.current = { key: crypto.randomUUID(), file, uploaded: false };
+      }
+      const current = attempt.current;
+      if (!current) throw new Error("Select your selfie again.");
+      setStage("Connecting securely…");
+      const result = await participant.call<Search>(
         api,
-        mutation(
-          "POST",
-          { consentAccepted: true, consentVersion: version, frames: files.length },
-          attempt.current,
-        ),
-      )
-      .then(async (result) => {
-        const targets = result.uploads?.length ? result.uploads : result.upload ? [result.upload] : [];
-        if (targets.length && targets.length !== files.length)
-          throw new Error("The number of frames does not match.");
-        await Promise.all(
-          targets.map((target, index) => {
-            const file = files[index];
-            return file ? transfer(target, file) : Promise.resolve();
-          }),
-        );
-        await participant.call(`${api}/${result.searchId}/complete`, mutation("POST"));
-        search.remember(result.searchId);
-        router.push(`${base}/find-photos`);
-      })
-      .catch((problem: unknown) => {
-        setError(message(problem));
-        setBusy(false);
-      });
+        mutation("POST", { consentAccepted: true, consentVersion: version, frames: 1 }, current.key),
+      );
+      if (!alive.current) return;
+      if (result.status === "AWAITING_SELFIE" && !current.uploaded) {
+        const target = result.uploads?.[0] ?? result.upload;
+        if (!target) throw new Error("Couldn’t start the upload. Try again.");
+        setStage("Uploading your selfie…");
+        try {
+          await transfer(target, current.file);
+        } catch (problem) {
+          // A lost response can leave the file already present. The completion
+          // endpoint verifies it in storage before queueing this same search.
+          if (!(problem instanceof ApiError && problem.status === 409)) throw problem;
+        }
+        current.uploaded = true;
+      }
+      if (!alive.current) return;
+      setStage("Starting your search…");
+      if (result.status === "AWAITING_SELFIE" || result.status === "PROCESSING")
+        await participant.call(api + "/" + result.searchId + "/complete", mutation("POST"));
+      if (!alive.current) return;
+      onFrame(current.file);
+      search.remember(result.searchId);
+      router.replace(base + "/find-photos");
+    } catch (problem) {
+      if (!alive.current) return;
+      if (problem instanceof ApiError && problem.status === 404) attempt.current = null;
+      setError(isOffline(problem) ? "Connection lost. Try again when you have signal." : message(problem));
+      setBusy(false);
+      lock.current = false;
+    }
   }
 
   const camera = useCamera(scanning);
@@ -313,7 +353,7 @@ function Selfie({
     void camera.capture().then((file) => {
       if (!file) return;
       setScanning(false);
-      submit([file]);
+      void submit(file);
     });
   };
   const failed = scanning ? camera.issue : null;
@@ -323,8 +363,7 @@ function Selfie({
     if (!file) return;
     camera.stop();
     setScanning(false);
-    attempt.current = "";
-    submit([file]);
+    void submit(file, true);
   };
   const input = (
     <input
@@ -338,10 +377,56 @@ function Selfie({
     />
   );
   const upload = () => {
+    if (!failed) {
+      camera.stop();
+      setScanning(false);
+    }
     picker.current?.click();
   };
 
-  if (failed && !busy)
+  if (busy || (error && attempt.current))
+    return (
+      <TitledScreen
+        base={base}
+        active="home"
+        back={base + "/find-photos"}
+        tape={["AI LOOKS FOR YOU"]}
+        title={busy ? "Sending your selfie" : "Upload paused"}
+      >
+        <span className="fan-search-avatar">{preview && <img src={preview} alt="Your selfie" />}</span>
+        <p className="fan-note" role={error ? "alert" : "status"}>
+          {error ?? stage}
+        </p>
+        {busy ? (
+          <SlowConnection />
+        ) : (
+          <div className="fan-actions">
+            <button
+              type="button"
+              className="fan-button primary"
+              onClick={() => {
+                void submit();
+              }}
+            >
+              Try again
+            </button>
+            <button
+              type="button"
+              className="fan-button secondary"
+              onClick={() => {
+                attempt.current = null;
+                setPreview(null);
+                setError(null);
+                setScanning(true);
+              }}
+            >
+              Retake selfie
+            </button>
+          </div>
+        )}
+      </TitledScreen>
+    );
+  if (failed)
     return (
       <FanError
         base={base}
@@ -367,13 +452,11 @@ function Selfie({
       </FanError>
     );
 
-  const hint = busy
-    ? "This takes a few seconds"
-    : !scanning
-      ? "The camera is off"
-      : camera.ready
-        ? "Just you in the frame, face well lit"
-        : "Allow camera access in your browser…";
+  const hint = !scanning
+    ? "The camera is off"
+    : camera.ready
+      ? "Just you in the frame, face well lit"
+      : "Allow camera access in your browser…";
   return (
     <div className="fan">
       <div className="fan-screen fan-scan">
@@ -404,31 +487,27 @@ function Selfie({
             <BackLink href={`${base}/find-photos`} />
           </div>
           <section className="fan-scan-card" aria-live="polite">
-            <h1>{busy ? "Sending your selfie" : "Look at the camera"}</h1>
+            <h1>Look at the camera</h1>
             <p role={error || camera.captureError ? "alert" : "status"}>
               {error ?? camera.captureError ?? hint}
             </p>
             <button
               type="button"
               className="fan-scan-shoot"
-              disabled={busy || camera.busy || (scanning && !camera.ready)}
+              disabled={!search.participant.ready || camera.busy || (scanning && !camera.ready)}
               onClick={() => {
                 if (scanning) shoot();
                 else setScanning(true);
               }}
             >
-              {busy || camera.busy ? "Sending…" : scanning ? "Take selfie" : "Turn camera on"}
+              {camera.busy ? "Preparing…" : scanning ? "Take selfie" : "Turn camera on"}
             </button>
             {input}
             <button
               type="button"
               className="fan-scan-upload"
-              disabled={busy}
-              onClick={() => {
-                camera.stop();
-                setScanning(false);
-                upload();
-              }}
+              disabled={!search.participant.ready || camera.busy}
+              onClick={upload}
             >
               Upload instead
             </button>
@@ -506,6 +585,38 @@ function Retry({ base, search, frame }: { base: string; search: SearchState; fra
 const notifyKey = (festivalId: string) => `festivallens.notify.${festivalId}`;
 
 /** C2 · Searching (238:999). The API reports only the status, so the steps follow it. */
+function SlowConnection() {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setSlow(true);
+    }, 5000);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, []);
+  return (
+    <div role="status" className="fan-wait">
+      <span aria-hidden="true" />
+      {slow && "Still working. Keep this page open."}
+    </div>
+  );
+}
+
+function SearchLoading({ base }: { base: string }) {
+  return (
+    <TitledScreen
+      base={base}
+      active="home"
+      back={base}
+      tape={["AI LOOKS FOR YOU"]}
+      title="Loading your photos"
+    >
+      <SlowConnection />
+    </TitledScreen>
+  );
+}
+
 function Searching({
   base,
   festivalId,
@@ -527,7 +638,7 @@ function Searching({
   }, [festivalId, status]);
   const pending = data?.pendingPhotos ?? 0;
   const steps: [string, string, "done" | "active" | "waiting"][] = [
-    ["Reading your selfie", "Face points mapped", "done"],
+    ["Selfie received", "Upload complete", "done"],
     [
       "Searching the festival",
       pending ? `${String(pending)} new photos still processing` : "Approved photos",
@@ -548,9 +659,19 @@ function Searching({
           </li>
         ))}
       </ol>
+      {!search.check.error && <SlowConnection />}
       {search.check.error && !isOffline(search.check.error) && (
         <p className="fan-note" role="alert">
           {message(search.check.error)}
+          <button
+            type="button"
+            className="fan-button secondary"
+            onClick={() => {
+              void search.check.refetch();
+            }}
+          >
+            Try again
+          </button>
         </p>
       )}
       <div className="fan-actions">
@@ -696,30 +817,33 @@ const frames = [
 
 /** C3 · N photos of you (238:1136), then C4 · Save or share (238:1274). */
 function Found({ base, search }: { base: string; search: SearchState }) {
-  const [pages, setPages] = useState<(string | null)[]>([null]);
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
   const [sharing, setSharing] = useState(false);
   const { participant, api, job } = search;
-  const results = useQuery({
-    queryKey: ["search-results", participant.principal, job, pages],
-    queryFn: async () => {
-      const rows: Match[] = [];
-      let next: string | null = null;
-      for (const page of pages) {
-        const data: PageData<Match> = await participant.call(
-          cursor(`${api}/${job ?? ""}/results?limit=100`, page),
-        );
-        rows.push(...data.items);
-        next = data.nextCursor ?? null;
-      }
-      return { rows: rows.filter((row) => row.previewUrl), next };
-    },
+  const results = useInfiniteQuery({
+    queryKey: ["search-results", participant.principal, job],
+    initialPageParam: null as string | null,
+    queryFn: ({ pageParam }) =>
+      participant.call<PageData<Match>>(cursor(api + "/" + (job ?? "") + "/results?limit=24", pageParam)),
+    getNextPageParam: (page) => page.nextCursor ?? undefined,
     enabled: Boolean(job && participant.principal),
+    retry: (count, error) => count < 2 && (!(error instanceof ApiError) || error.status >= 500),
+    refetchOnWindowFocus: false,
   });
-  const rows = results.data?.rows ?? [];
-  const empty = results.isSuccess && !rows.length;
-  const count = `${String(rows.length)}${results.data?.next ? "+" : ""}`;
+  const rows = results.data?.pages.flatMap((page) => page.items).filter((row) => row.previewUrl) ?? [];
+  if (!rows.length && (results.error || results.isPaused))
+    return (
+      <FanOffline
+        base={base}
+        onRetry={() => {
+          void results.refetch();
+        }}
+      />
+    );
+  if (results.isPending) return <SearchLoading base={base} />;
+  const empty = results.isSuccess && !rows.length && !results.hasNextPage;
+  const count = String(rows.length) + (results.hasNextPage ? "+" : "");
   const picked = selected
     .map((id) => rows.find((row) => row.photoId === id))
     .filter((row) => row !== undefined);
@@ -776,6 +900,8 @@ function Found({ base, search }: { base: string; search: SearchState }) {
                     <img
                       src={row.previewUrl ?? ""}
                       alt="Festival photo of you"
+                      loading={i < 2 ? "eager" : "lazy"}
+                      decoding="async"
                       referrerPolicy="no-referrer"
                     />
                     <img className="fan-edge-cut" src={`/ui/found-frame-${String(tile.frame)}.svg`} alt="" />
@@ -816,15 +942,16 @@ function Found({ base, search }: { base: string; search: SearchState }) {
             {selected.length ? `Continue with ${String(selected.length)}` : "Tap photos to select"}
           </button>
         )}
-        {results.data?.next && (
+        {results.hasNextPage && (
           <button
             type="button"
             className="fan-button secondary"
+            disabled={results.isFetchingNextPage}
             onClick={() => {
-              setPages((list) => [...list, results.data.next]);
+              void results.fetchNextPage();
             }}
           >
-            Show more photos
+            {results.isFetchingNextPage ? "Loading…" : "Show more photos"}
           </button>
         )}
       </div>
@@ -877,8 +1004,7 @@ function Share({
         setBusy(false);
       });
   };
-  const noDownloads = "The organizer has not allowed downloads of these photos.";
-  const skipped = blocked ? ` ${String(blocked)} could not be saved: downloads are not allowed.` : "";
+  const skipped = blocked ? ` ${countLabel(blocked)} · preview only.` : "";
   return (
     <TitledScreen
       base={base}
@@ -901,8 +1027,12 @@ function Share({
         <img className="fan-shape" src="/ui/share-fill-yellow.svg" alt="" />
         <img className="fan-shape" src="/ui/share-texture-waves.svg" alt="" />
         <p className="fan-kicker">READY TO GO</p>
-        <h2>Save or share your {countLabel(photos.length)}</h2>
-        <p className="fan-share-sub">Private until you share them.</p>
+        <h2>
+          {allowed.length ? "Save or share your " + countLabel(allowed.length) : "Your private gallery"}
+        </h2>
+        <p className="fan-share-sub">
+          {allowed.length ? "Private until you share them." : "The festival link keeps your photos private."}
+        </p>
       </div>
       {notice && (
         <p className="fan-note" role="status">
@@ -910,45 +1040,47 @@ function Share({
         </p>
       )}
       <div className="fan-actions fan-share-actions">
-        <button
-          type="button"
-          className="fan-button primary"
-          disabled={busy}
-          onClick={() => {
-            run(async () => {
-              if (!allowed.length) return noDownloads;
-              for (const file of await blobs(search, allowed)) {
-                const link = document.createElement("a");
-                link.href = URL.createObjectURL(file);
-                link.download = file.name;
-                link.click();
-                setTimeout(() => {
-                  URL.revokeObjectURL(link.href);
-                }, 1000);
-              }
-              return `Saved ${String(allowed.length)} photos.${skipped}`;
-            });
-          }}
-        >
-          Save to phone
-        </button>
-        <button
-          type="button"
-          className="fan-button pink"
-          disabled={busy}
-          onClick={() => {
-            run(async () => {
-              if (!allowed.length) return noDownloads;
-              const files = await blobs(search, allowed);
-              if (!("canShare" in navigator) || !navigator.canShare({ files }))
-                return "Sharing photos is not supported on this device. Save them first.";
-              await navigator.share({ files });
-              return skipped.trim() || null;
-            });
-          }}
-        >
-          Share to Instagram
-        </button>
+        {allowed.length > 0 && (
+          <>
+            <button
+              type="button"
+              className="fan-button primary"
+              disabled={busy}
+              onClick={() => {
+                run(async () => {
+                  for (const file of await blobs(search, allowed)) {
+                    const link = document.createElement("a");
+                    link.href = URL.createObjectURL(file);
+                    link.download = file.name;
+                    link.click();
+                    setTimeout(() => {
+                      URL.revokeObjectURL(link.href);
+                    }, 1000);
+                  }
+                  return `Saved ${String(allowed.length)} photos.${skipped}`;
+                });
+              }}
+            >
+              Save to phone
+            </button>
+            <button
+              type="button"
+              className="fan-button pink"
+              disabled={busy}
+              onClick={() => {
+                run(async () => {
+                  const files = await blobs(search, allowed);
+                  if (!("canShare" in navigator) || !navigator.canShare({ files }))
+                    return "Sharing photos is not supported on this device. Save them first.";
+                  await navigator.share({ files });
+                  return skipped.trim() || null;
+                });
+              }}
+            >
+              Share photos
+            </button>
+          </>
+        )}
         <button
           type="button"
           className="fan-button secondary"

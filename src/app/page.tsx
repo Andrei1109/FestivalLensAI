@@ -1,10 +1,7 @@
-import { Frame } from "@/ui/base";
-import { FestivalEntry } from "@/ui/public-home";
+import { FestivalHome } from "@/ui/festival";
 
 export default function Home() {
-  return (
-    <Frame variant="home" tape="Find your photos">
-      <FestivalEntry />
-    </Frame>
-  );
+  const slug =
+    process.env.HOME_FESTIVAL_SLUG || (process.env.APP_ENV === "local" ? "festival-a" : "beach-please");
+  return <FestivalHome slug={slug} />;
 }

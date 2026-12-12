@@ -70,9 +70,11 @@ export async function transfer(upload: SignedUpload, file: File) {
     method: upload.method ?? "PUT",
     headers: upload.headers,
     body: file,
+    signal: AbortSignal.timeout(180000),
+    referrerPolicy: "no-referrer",
     credentials: "omit",
   });
-  if (!result.ok) throw new Error("File transfer failed.");
+  if (!result.ok) throw new ApiError("File transfer failed.", result.status);
 }
 
 export function formText(data: FormData, key: string) {

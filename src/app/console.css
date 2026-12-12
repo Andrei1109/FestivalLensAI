@@ -199,8 +199,7 @@ p {
   max-width: 1088px;
   margin: 86px auto 0;
 }
-.auth-art,
-.entry-art {
+.auth-art {
   height: 434px;
   position: relative;
   align-self: start;
@@ -236,36 +235,13 @@ p {
   object-position: top;
   border-radius: 0 0 30px 0;
 }
-.brand-art,
-.entry-art {
+.brand-art {
   background:
     url(/ui/console/stat-texture.svg) right center/60% 100% no-repeat,
     url(/ui/console/stat-fill.svg) center/100% 100% no-repeat;
 }
 .brand-art img {
   height: 80%;
-}
-.entry-art {
-  display: grid;
-  place-items: center;
-}
-.entry-art img {
-  position: absolute;
-  width: 44%;
-  border: 10px solid white;
-  aspect-ratio: 1;
-  object-fit: cover;
-  box-shadow: 0 6px 22px #15151524;
-  transform: translate(-45%, -25%) rotate(-9deg);
-}
-.entry-art img:nth-child(2) {
-  transform: translate(48%, -22%) rotate(9deg);
-}
-.entry-art img:last-child {
-  width: 54%;
-  transform: translateY(25%) rotate(-3deg);
-  border-color: var(--yellow);
-  aspect-ratio: 1.3;
 }
 .auth-content h1 {
   font-size: 40px;
@@ -808,18 +784,6 @@ dialog {
   }
   .auth-art {
     display: none;
-  }
-  .entry-art {
-    width: 100%;
-    height: auto;
-    aspect-ratio: 2;
-    margin: 0 0 28px;
-  }
-  .entry-art img {
-    width: 33%;
-  }
-  .entry-art img:last-child {
-    width: 39%;
   }
   .metric-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));

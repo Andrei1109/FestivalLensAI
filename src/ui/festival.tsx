@@ -3,14 +3,18 @@ import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Feedback, Status } from "./base";
-import { mutation, request } from "./http";
+import { ApiError, mutation, request } from "./http";
 import { useSession } from "./session";
 import { FanHome, FanMenu } from "./fan/screens";
 import { FanChallenges, FanGallery, FanPhoto, FanRewards } from "./fan/browse";
 import { FanFindPhotos } from "./fan/discover";
 import { FanUpload } from "./fan/upload";
-import { FanChallenge } from "./fan/challenge";
-import { FanError, FanLoading } from "./fan/states";
+import dynamic from "next/dynamic";
+import { FanError, FanLoading, FanOffline, isOffline } from "./fan/states";
+
+const FanChallenge = dynamic(() => import("./fan/challenge").then((module) => module.FanChallenge), {
+  loading: FanLoading,
+});
 
 interface Festival {
   id: string;
@@ -172,6 +176,22 @@ export function PhotoGrid({
   );
 }
 
+function useFestival(slug: string) {
+  return useQuery({
+    staleTime: 60_000,
+    retry: (count, error) =>
+      count < 2 && (error instanceof TypeError || (error instanceof ApiError && error.status >= 500)),
+    queryKey: ["public-festival", slug],
+    queryFn: () => request<Festival>(`/public/festivals/${encodeURIComponent(slug)}`),
+  });
+}
+
+// Render the poster immediately while the event details warm the shared query cache.
+export function FestivalHome({ slug }: { slug: string }) {
+  const query = useFestival(slug);
+  return <FanHome base={`/f/${slug}`} festivalId={query.data?.id} />;
+}
+
 export function FestivalScreen({
   slug,
   section,
@@ -181,10 +201,21 @@ export function FestivalScreen({
   section: string[];
   config: Config;
 }) {
-  const query = useQuery({
-    queryKey: ["public-festival", slug],
-    queryFn: () => request<Festival>(`/public/festivals/${encodeURIComponent(slug)}`),
-  });
+  const query = useFestival(slug);
+  if (
+    !query.data &&
+    (query.isPaused ||
+      isOffline(query.error) ||
+      (query.error instanceof ApiError && query.error.status >= 500))
+  )
+    return (
+      <FanOffline
+        base="/"
+        onRetry={() => {
+          void query.refetch();
+        }}
+      />
+    );
   if (!query.data)
     return query.isPending ? (
       <FanLoading />
