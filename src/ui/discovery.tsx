@@ -99,6 +99,7 @@ export function Discovery({ id, version }: { id: string; version: string }) {
       <Masthead>Găsește poze</Masthead>
       <p>Încarcă un selfie și găsește fotografiile tale de la festival. Nu ai nevoie de cont.</p>
       <Feedback error={error ?? check.error ?? results.error} />
+      {!job && busy && <Feedback>Se trimite selfie-ul și se pornește căutarea…</Feedback>}
       {!job && mode === "scan" && (
         <FaceScan
           onDone={(frames) => {
@@ -159,7 +160,7 @@ export function Discovery({ id, version }: { id: string; version: string }) {
                 setMode("scan");
               }}
             >
-              Scanează fața cu camera
+              Fă un selfie cu camera
             </button>
           </>
         </form>
@@ -167,12 +168,25 @@ export function Discovery({ id, version }: { id: string; version: string }) {
       {job && (
         <section className="stack">
           <Status value={check.data?.status} />
-          {check.data?.failureReason && <Feedback>{check.data.failureReason}</Feedback>}
+          {check.data?.status === "PROCESSING" && (
+            <Feedback>Căutăm în fotografiile acestui festival…</Feedback>
+          )}
+          {check.data?.failureReason && (
+            <Feedback>
+              {check.data.failureReason === "INVALID_SELFIE"
+                ? "Nu am putut detecta o singură față clară. Încearcă un selfie bine luminat, doar cu tine în cadru."
+                : "Căutarea nu a putut fi finalizată. Încearcă din nou cu un selfie."}
+            </Feedback>
+          )}
           <button
             className="button outline"
             disabled={busy}
             onClick={() => {
-              if (!confirm("Retragi consimțământul pentru căutarea curentă și ștergi rezultatele?")) return;
+              if (
+                check.data?.status !== "FAILED" &&
+                !confirm("Retragi consimțământul pentru căutarea curentă și ștergi rezultatele?")
+              )
+                return;
               setBusy(true);
               void participant
                 .call(`${base}/${job}`, mutation("DELETE"))
@@ -190,7 +204,9 @@ export function Discovery({ id, version }: { id: string; version: string }) {
                 });
             }}
           >
-            Retrage consimțământul și începe o nouă căutare
+            {check.data?.status === "FAILED"
+              ? "Încearcă alt selfie"
+              : "Retrage consimțământul și începe o nouă căutare"}
           </button>
           {Boolean(check.data?.pendingPhotos) && (
             <Feedback>

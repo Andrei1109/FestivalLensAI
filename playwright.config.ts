@@ -15,9 +15,6 @@ if (
 
 // E2E_PORT keeps the browser tests off a dev server already running on 3000 (for example pnpm dev:staging).
 const port = process.env.E2E_PORT ?? "3000";
-// The live face scan test feeds Chrome a fake camera from a .y4m file (see tests/e2e/face-scan.spec.ts).
-const fakeCamera = process.env.FACE_SCAN_Y4M;
-
 export default defineConfig({
   testDir: "./tests/e2e",
   fullyParallel: false,
@@ -31,25 +28,7 @@ export default defineConfig({
     ...(process.env.E2E_CHANNEL ? { channel: process.env.E2E_CHANNEL } : {}),
     trace: "off",
   },
-  projects: [
-    { name: "app", testIgnore: /face-scan\.spec\.ts/ },
-    {
-      name: "face-scan",
-      testMatch: /face-scan\.spec\.ts/,
-      use: {
-        permissions: ["camera"],
-        launchOptions: {
-          args: fakeCamera
-            ? [
-                "--use-fake-ui-for-media-stream",
-                "--use-fake-device-for-media-stream",
-                `--use-file-for-fake-video-capture=${fakeCamera}`,
-              ]
-            : [],
-        },
-      },
-    },
-  ],
+  projects: [{ name: "app" }],
   webServer: {
     command:
       process.env.FESTIVALLENS_E2E_PRODUCTION_BUILD === "1"

@@ -341,3 +341,7 @@ Verification for this update: 74 unit tests, 50 integration tests and 105 pgTAP 
 - **REVIEW** · Fix scanner startup cu runtime/model pe același origin, timeout și revenire la upload manual. Compatibilitate pentru preview pe DB fără coloana de grant download. Migrarea shared pentru download rămâne necesară.
 
 - **REVIEW** · Album QR găzduit: 40 fotografii reale din folderul general încărcate, moderate, aprobate și activate pentru public matching, conform cererii owner-ului. Toate cele 40 INDEXED; selfie guest real pe Vercel: HTTP 200, o potrivire. Scanner laptop: raport video corect, procesare limitată pe cadre noi, centrare și filtrare a detecțiilor suprapuse. 77 unitare, 2 integrări și 9 E2E trecute; test privat cu selfie real 1/1. Modelul și WASM se încarcă în paralel, cu cache și anulare. Calibrarea, performanța la prima încărcare și validarea pe hardware fizic rămân deschise.
+
+## Cameră nativă pentru căutare — 2026-12-12
+
+- **REVIEW** · ADR-020 înlocuiește scannerul browser din ADR-017. Camera capturează explicit un JPEG și pornește automat fluxul single-selfie existent. Fără model client sau cinci poziții. Feedback, retry și cleanup implementate. Build și 13 E2E trecute; camera mock pregătită sub cinci secunde, flux guest complet verificat. Matching-ul real și verificarea live sunt consemnate în WORKLOG. Nu declarăm calibrarea generală a preciziei sau hardware-ul fizic validate.
