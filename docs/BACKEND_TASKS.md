@@ -357,3 +357,4 @@ Verification for this update: 74 unit tests, 50 integration tests and 105 pgTAP 
 ## 2026-12-12 · Moderare și download
 
 - **REVIEW** · ADR-021, discovery 2.0.0. Acțiuni doar la verificare manuală, download automat pentru potriviri autorizate. Testele vizate trec. Lint global trece după sincronizare.
+- **REVIEW** · 704f0d0 păstrează originalul până la 10 MiB. Cele 261 de teste trec. Cauza căutării reale cu zero rezultate rămâne neconfirmată.
