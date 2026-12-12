@@ -15,7 +15,7 @@
 // Passwords, tokens, signed URL query strings and reward codes are masked. The raw newman report holds them unmasked,
 // so it is deleted once the log is written, together with the temporary environment file.
 import { spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { Buffer } from "node:buffer";
@@ -65,6 +65,18 @@ try {
 // 2. Fresh images: the capture time stamped in them must be "now".
 if (!skipImages && run("pnpm", ["-s", "postman:images"]) !== 0) process.exit(1);
 
+// Folder 08 uploads these files. Without them newman sends empty bodies and the face steps fail later, unclearly.
+const faceImages = ["face-with-photo.jpg", "face-without-photo.jpg", "selfie.jpg"];
+const missingFaceImages = faceImages.filter((f) => !existsSync(resolve("postman/images", f)));
+if (faceSearch && missingFaceImages.length > 0) {
+  process.stderr.write(
+    `--face needs ${missingFaceImages.join(", ")} in postman/images. Generate them first:\n` +
+      "  pnpm postman:images --photo <scene> --logo <logo> --face-with <a> --face-without <b> --selfie <s>\n" +
+      "then run with --skip-images.\n",
+  );
+  process.exit(2);
+}
+
 // 3. Temporary environment with the credentials, outside the repo.
 const environment = JSON.parse(readFileSync("postman/FestivalLens.local.postman_environment.json", "utf8"));
 const setVar = (key, value) => {
@@ -111,7 +123,8 @@ const REWARD_CODE = /\b[0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4}-([0-9A-Z]{4})\b/g;
 const maskUrl = (s) =>
   s
     .replace(REWARD_CODE, "****-****-****-$1")
-    .replace(/(https?:\/\/[^\s"?]+)\?[^\s"]*/g, (m, base) =>
+    // The scheme is optional: urlOf() writes request URLs as host/path, without it.
+    .replace(/((?:https?:\/\/)?[^\s"?]+)\?[^\s"]*/g, (m, base) =>
       /token=|X-Amz-|signature=/i.test(m) ? `${base}?<masked>` : m,
     );
 const maskValue = (value) => {
