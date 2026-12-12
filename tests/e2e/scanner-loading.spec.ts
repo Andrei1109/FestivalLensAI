@@ -1,7 +1,7 @@
 import { chromium, expect, test } from "@playwright/test";
 
-for (const state of ["ready", "missing", "stalled"]) {
-  const unavailable = state !== "ready";
+for (const state of ["ready", "parallel", "missing", "stalled"]) {
+  const unavailable = state === "missing" || state === "stalled";
   test(`scanner startup ${state}`, async ({ baseURL }) => {
     const browser = await chromium.launch({
       args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"],
@@ -9,6 +9,14 @@ for (const state of ["ready", "missing", "stalled"]) {
     const context = await browser.newContext({ permissions: ["camera"] });
     const page = await context.newPage();
     try {
+      if (state === "parallel") {
+        // The model cannot finish until the WASM request starts: sequential loading fails here.
+        const wasm = page.waitForRequest((request) => request.url().endsWith(".wasm"), { timeout: 15000 });
+        await page.route("**/face-scan/face_landmarker.task", async (route) => {
+          await wasm;
+          await route.continue();
+        });
+      }
       if (state === "missing")
         await page.route("**/face-scan/face_landmarker.task", (route) =>
           route.fulfill({ status: 503, body: "Unavailable" }),

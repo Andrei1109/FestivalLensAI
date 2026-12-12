@@ -102,6 +102,8 @@ export function FaceScan({ onDone, onCancel }: { onDone: (frames: File[]) => voi
     const isStopped = () => life.stopped;
     let stream: MediaStream | null = null;
     let landmarker: FaceLandmarker | null = null;
+    const downloads = new AbortController();
+    let wasmUrl: string | null = null;
     let raf = 0;
     const firstSide = Math.random() < 0.5 ? "stânga" : "dreapta";
     const frames: File[] = [];
@@ -114,6 +116,9 @@ export function FaceScan({ onDone, onCancel }: { onDone: (frames: File[]) => voi
     let busy = false;
 
     const release = () => {
+      downloads.abort();
+      if (wasmUrl) URL.revokeObjectURL(wasmUrl);
+      wasmUrl = null;
       cancelAnimationFrame(raf);
       stream?.getTracks().forEach((track) => {
         track.stop();
@@ -222,20 +227,36 @@ export function FaceScan({ onDone, onCancel }: { onDone: (frames: File[]) => voi
         const fileset = await vision.FilesetResolver.forVisionTasks(WASM_URL);
         if (isStopped()) return;
         setMessage("Se încarcă modelul de scanare…");
-        const model = await fetch(MODEL_URL, { signal: AbortSignal.timeout(30000) });
-        if (!model.ok)
-          throw new Error("Modelul de scanare nu este disponibil. Încarcă un selfie din telefon.");
-        const modelAssetBuffer = new Uint8Array(await model.arrayBuffer());
+        // Download both large assets together, before loading the runtime script. The blob
+        // gives MediaPipe the downloaded WASM without a second network request.
+        // The overall startup deadline also aborts downloads, including on cancellation.
+        const signal = downloads.signal;
+        const [modelBytes, wasmBytes] = await Promise.all(
+          [MODEL_URL, fileset.wasmBinaryPath].map(async (url) => {
+            const response = await fetch(url, { signal, cache: "force-cache" });
+            if (!response.ok)
+              throw new Error("Modelul de scanare nu este disponibil. Încarcă un selfie din telefon.");
+            return response.arrayBuffer();
+          }),
+        );
         if (isStopped()) return;
+        if (!modelBytes || !wasmBytes) throw new Error("Resursele scanerului nu sunt disponibile.");
+        const modelAssetBuffer = new Uint8Array(modelBytes);
+        wasmUrl = URL.createObjectURL(new Blob([wasmBytes], { type: "application/wasm" }));
         setMessage("Se inițializează detectorul… La prima utilizare poate dura mai mult.");
-        landmarker = await vision.FaceLandmarker.createFromOptions(fileset, {
-          baseOptions: { modelAssetBuffer },
-          runningMode: "VIDEO",
-          numFaces: 2,
-          minFaceDetectionConfidence: 0.7,
-          minFacePresenceConfidence: 0.7,
-          minTrackingConfidence: 0.65,
-        });
+        landmarker = await vision.FaceLandmarker.createFromOptions(
+          { ...fileset, wasmBinaryPath: wasmUrl },
+          {
+            baseOptions: { modelAssetBuffer },
+            runningMode: "VIDEO",
+            numFaces: 2,
+            minFaceDetectionConfidence: 0.7,
+            minFacePresenceConfidence: 0.7,
+            minTrackingConfidence: 0.65,
+          },
+        );
+        if (wasmUrl) URL.revokeObjectURL(wasmUrl);
+        wasmUrl = null;
         if (isStopped()) {
           release();
           return;
