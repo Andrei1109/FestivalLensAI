@@ -5,6 +5,7 @@ import { errors } from "@/shared/errors/app-error";
 
 export const discoveryInput = z.object({
   eligible: z.boolean(),
+  allowDownload: z.boolean().default(false),
   rightsConfirmed: z.literal(true),
   audience: z
     .array(z.string().regex(/^(user|guest):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/))
@@ -22,6 +23,7 @@ export async function setDiscovery(
     p_festival: festivalId,
     p_photo: photoId,
     p_actor: actor,
+    p_download: input.allowDownload,
     p_eligible: input.eligible,
     p_audience: [...new Set(input.audience)],
   });

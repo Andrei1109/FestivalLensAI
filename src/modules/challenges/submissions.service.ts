@@ -1,4 +1,4 @@
-import { rulesSchema } from "./domain/rules";
+import { readStoredRules } from "./domain/rules";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { jobs, storage } from "@/infrastructure/services";
@@ -14,6 +14,12 @@ import { allocateForSubmission } from "@/modules/rewards/rewards.service";
 export const SUBMISSION_CONTENT_TYPES = ["image/jpeg", "image/png", "image/webp"] as const;
 
 export const createSubmissionSchema = z.object({
+  location: z.object({
+    latitude: z.number().min(-90).max(90),
+    longitude: z.number().min(-180).max(180),
+    accuracyMeters: z.number().positive().max(50),
+    observedAt: z.iso.datetime(),
+  }),
   contentType: z.enum(SUBMISSION_CONTENT_TYPES),
   sizeBytes: z.number().int().positive(),
   termsAccepted: z.literal(true),
@@ -41,6 +47,12 @@ export function submissionRef(
 }
 
 const OUTCOME_ERRORS: Record<string, () => AppError> = {
+  LOCATION_INVALID: () =>
+    new AppError("LOCATION_INVALID", "Obține o localizare recentă și precisă, apoi încearcă din nou."),
+  OUTSIDE_ZONE: () =>
+    new AppError("OUTSIDE_ZONE", "Ești în afara zonei provocării. Încearcă din nou din zona indicată."),
+  LOCATION_UNAVAILABLE: () =>
+    errors.dependencyUnavailable("Zona evenimentului nu poate fi verificată momentan."),
   CHALLENGE_NOT_FOUND: () => errors.notFound("Challenge"),
   CHALLENGE_NOT_ACTIVE: () =>
     new AppError("CHALLENGE_NOT_ACTIVE", "This challenge is not accepting submissions."),
@@ -53,7 +65,7 @@ const OUTCOME_ERRORS: Record<string, () => AppError> = {
 };
 
 const STATUS_COLUMNS =
-  "id, festival_id, brand_id, challenge_id, challenge_version_id, user_id, processing_status, validation_status, moderation_status, reward_status, reason_codes, declared_content_type, upload_expires_at, submitted_at, validated_at, created_at, sponsor_photo_access_consent, sponsor_access_revoked_at";
+  "id, festival_id, brand_id, challenge_id, challenge_version_id, user_id, location_checked_at, processing_status, validation_status, moderation_status, reward_status, reason_codes, declared_content_type, upload_expires_at, submitted_at, validated_at, created_at, sponsor_photo_access_consent, sponsor_access_revoked_at";
 
 async function loadOwn(userId: string, submissionId: string) {
   return must(
@@ -111,6 +123,10 @@ export async function createSubmission(
   if (!ch) throw errors.notFound("Challenge");
   const id = randomUUID();
   const { data, error } = await db.rpc("create_challenge_submission", {
+    p_lat: input.location.latitude,
+    p_lon: input.location.longitude,
+    p_accuracy: input.location.accuracyMeters,
+    p_observed: input.location.observedAt,
     p_submission_id: id,
     p_challenge_id: challengeId,
     p_user_id: userId,
@@ -130,6 +146,11 @@ export async function createSubmission(
   const toError = OUTCOME_ERRORS[row.outcome];
   if (toError) throw toError();
   const s = await loadOwn(userId, row.submission_id);
+  if (
+    !s.location_checked_at ||
+    (s.processing_status === "AWAITING_UPLOAD" && Date.parse(s.upload_expires_at) <= Date.now())
+  )
+    throw new AppError("GONE", "Încercarea a expirat. Trimite din nou fotografia.");
   if (!row.created && s.declared_content_type !== input.contentType) {
     throw errors.conflict("This Idempotency-Key was already used with a different request.");
   }
@@ -142,8 +163,6 @@ export async function createSubmission(
   };
 }
 
-const COMPLETE_GRACE_MS = 15 * 60_000;
-
 /** SUB-03 — verifies the uploaded object and queues processing (202). */
 export async function completeSubmission(userId: string, submissionId: string, correlationId: string) {
   const env = getEnv();
@@ -152,11 +171,18 @@ export async function completeSubmission(userId: string, submissionId: string, c
   if (s.processing_status === "AWAITING_UPLOAD") {
     const ref = submissionRef(s, "original");
     const object = await storage().verifyUploadedObject(ref);
-    const expired = Date.now() > Date.parse(s.upload_expires_at) + COMPLETE_GRACE_MS;
+    const expired = !s.location_checked_at || Date.now() > Date.parse(s.upload_expires_at);
     if (!object && !expired) throw new AppError("CONFLICT", "The file has not been uploaded yet.");
     if (!object || expired) {
-      await db.from("challenge_submissions").update({ processing_status: "UPLOAD_MISSING" }).eq("id", s.id);
-      if (object) await storage().deleteObjects([ref]);
+      const expiredRow = await db
+        .from("challenge_submissions")
+        .update({ processing_status: "UPLOAD_MISSING" })
+        .eq("id", s.id)
+        .eq("processing_status", "AWAITING_UPLOAD")
+        .select("id")
+        .maybeSingle();
+      if (expiredRow.error) throw mapDbError(expiredRow.error, "Submission");
+      if (object && expiredRow.data) await storage().deleteObjects([ref]);
       return getSubmission(userId, submissionId);
     }
     if (object.sizeBytes <= 0 || object.sizeBytes > env.UPLOAD_MAX_FILE_BYTES) {
@@ -180,6 +206,8 @@ export async function completeSubmission(userId: string, submissionId: string, c
       .update({ processing_status: "QUEUED", submitted_at: new Date().toISOString() })
       .eq("id", s.id)
       .eq("processing_status", "AWAITING_UPLOAD");
+    if (error?.hint === "ENTRY_EXPIRED")
+      throw new AppError("GONE", "Încercarea a expirat. Trimite din nou fotografia.");
     if (error) throw mapDbError(error, "Submission");
   }
   const current = await loadOwn(userId, submissionId);
@@ -292,12 +320,16 @@ export async function reviewSubmission(
   const s = must(
     await db
       .from("challenge_submissions")
-      .select("id, festival_id, challenge_version_id, processing_status, validation_status, reward_status")
+      .select(
+        "id, festival_id, challenge_version_id, location_checked_at, processing_status, validation_status, reward_status",
+      )
       .eq("id", submissionId)
       .eq("festival_id", festivalId)
       .maybeSingle(),
     "Submission",
   );
+  if (!s.location_checked_at && input.decision === "APPROVED")
+    throw errors.conflict("This submission has no verified entry location.");
   if (s.processing_status !== "COMPLETED") {
     throw errors.conflict("The submission has not been processed yet.", "INVALID_STATE_TRANSITION");
   }
@@ -305,7 +337,7 @@ export async function reviewSubmission(
     await db.from("challenge_versions").select("rules").eq("id", s.challenge_version_id).single(),
     "Challenge version",
   );
-  const rules = rulesSchema.safeParse(version.rules);
+  const rules = readStoredRules(version.rules);
   if (!rules.success || rules.data.some((rule) => rule.type === "product_held")) {
     throw errors.conflict("This submission uses automatic validation.", "INVALID_STATE_TRANSITION");
   }

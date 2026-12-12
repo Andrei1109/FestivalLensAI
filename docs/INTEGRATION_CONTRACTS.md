@@ -16,8 +16,8 @@ Test doubles and the local mock AI provider live in `@/shared/contracts/testing`
 | --------------------------------------------- | --------------------- | ------- | -------------------- | ----------------------------------------------------------- |
 | Identity / AuthorizationService / permissions | `identity.ts`         | 1.0.0   | Dev 1                | Interface defined. Implementation in AUTH-02                |
 | StorageService                                | `storage.ts`          | 2.1.0   | Dev 1                | Implemented: `SupabaseStorageService` (CORE-05)             |
-| MetadataService                               | `metadata.ts`         | 1.0.0   | Dev 1                | Interface. Implementation in PHOTO-03/04                    |
-| GeoValidationService                          | `geo.ts`              | 1.0.0   | Dev 1                | Interface + stub. Implementation in FEST-04                 |
+| MetadataService                               | `metadata.ts`         | 2.0.0   | Dev 1                | Interface. Implementation in PHOTO-03/04                    |
+| GeoValidationService                          | `geo.ts`              | 1.1.0   | Dev 1                | Interface + stub. Implementation in FEST-04                 |
 | ImageValidationService                        | `image-validation.ts` | 2.1.0   | **Dev 2**            | Interface + deterministic mock (Dev 1, local/test only)     |
 | JobService                                    | `jobs.ts`             | 1.0.0   | Dev 1                | Implemented: `InngestJobService` + `/api/inngest` (CORE-06) |
 | Errors (AppError, RFC 9457)                   | `src/shared/errors`   | 1.0.0   | Dev 1                | Implemented                                                 |
@@ -86,3 +86,13 @@ Dev 2 will expose a `ChallengeStatsProvider` (to be defined jointly in Milestone
 ## 2026-12-11 — Pilot photo discovery HTTP contract v1.1
 
 Organizer PUT discovery sets eligibility and an explicit preview audience after confirmation of collection rights. Face-search results now require an audience grant in addition to similarity, approval and festival scope. Face-search status includes `pendingPhotos` to expose unfinished indexing. See API_CONTRACTS and OpenAPI. Existing general galleries retain their role checks.
+
+## Festival collection and discovery v1.2.0
+
+Metadata v2.0.0 ignores GPS even in tagged originals. Gallery admission uses file, duplicate and safety checks. Optional capture time supports artist matching only. Organizer discovery PUT accepts allowDownload (default false). Results include canDownload. POST `/festivals/{festivalId}/face-searches/{searchId}/results/{photoId}/download` requires the active search owner, current audience and download grant. Returns photoId, url and expiresAt for DISPLAY only, or 404. Withdrawal blocks new links. Existing signed links expire at their original TTL.
+
+## Device presence v1.1.0
+
+Challenge creation requires location {latitude, longitude, accuracyMeters, observedAt (ISO UTC)}. Accept readings within 60 seconds, at most 10 seconds ahead and accuracy above zero up to 50 metres. The event boundary includes its edge. Required challenge subzones further restrict entry. Reject before reserving an attempt. Never persist raw readings. A successful reading indicates device presence at submission only.
+
+Challenge rule schema v2 requires a visual objective. Stored v1 rules are read without festival_context. New held-product rules need a matching reference. Event time and perimeter are enforced independently.

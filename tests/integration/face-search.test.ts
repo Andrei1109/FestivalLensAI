@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import {
+  downloadMatch,
   createSearch,
   completeSearch,
   runSearch,
@@ -40,7 +41,7 @@ it("matches only eligible photos, enforces ownership and removes results on with
   const session = await db.from("upload_sessions").insert({
     id: uploadId,
     festival_id: festivalId,
-    uploader_user_id: principal.userId,
+    uploader_user_id: SEED.users.organizerA,
     idempotency_key: uploadId,
     expires_at: new Date(Date.now() + 3600000).toISOString(),
   });
@@ -49,7 +50,7 @@ it("matches only eligible photos, enforces ownership and removes results on with
     id: photoId,
     festival_id: festivalId,
     upload_session_id: uploadId,
-    uploader_user_id: principal.userId,
+    uploader_user_id: SEED.users.organizerA,
     storage_key: `festivals/${festivalId}/photos/${photoId}/original`,
     declared_content_type: "image/jpeg",
     declared_size_bytes: bytes.length,
@@ -93,8 +94,27 @@ it("matches only eligible photos, enforces ownership and removes results on with
   await expect(
     searchResults(festivalId, created.searchId, { ...principal, userId: SEED.users.organizerB }, 30),
   ).rejects.toMatchObject({ code: "NOT_FOUND" });
+  const download = () => downloadMatch(festivalId, created.searchId, photoId, principal);
+  await expect(download()).rejects.toMatchObject({ code: "NOT_FOUND" });
+  const enabled = await call(setPolicy, "PUT", "/discovery", {
+    params,
+    token: await accessToken(SEED.emails.organizerA),
+    body: { ...policy, allowDownload: true },
+  });
+  expect(enabled.status).toBe(200);
+  const response = await fetch((await download()).url);
+  expect(response.status).toBe(200);
+  expect(response.headers.get("content-disposition")).toContain("attachment");
+  expect(Buffer.from(await response.arrayBuffer())).toEqual(Buffer.from(bytes));
+  await expect(downloadMatch(festivalId, created.searchId, randomUUID(), principal)).rejects.toMatchObject({
+    code: "NOT_FOUND",
+  });
+  await expect(
+    downloadMatch(festivalId, created.searchId, photoId, { ...principal, userId: SEED.users.organizerB }),
+  ).rejects.toMatchObject({ code: "NOT_FOUND" });
   await db.from("photos").update({ face_search_audience: [] }).eq("id", photoId);
   expect((await searchResults(festivalId, created.searchId, principal, 30)).items).toHaveLength(0);
+  await expect(download()).rejects.toMatchObject({ code: "NOT_FOUND" });
   await db.from("photos").update({ face_search_eligible: false }).eq("id", photoId);
   expect((await searchResults(festivalId, created.searchId, principal, 30)).items).toHaveLength(0);
   await deleteSearch(festivalId, created.searchId, principal);

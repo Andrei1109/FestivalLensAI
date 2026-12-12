@@ -1,7 +1,7 @@
 begin;
 select plan(12);
 select has_column('photos', 'face_search_audience');
-select ok(not has_function_privilege('authenticated', 'public.set_photo_discovery(uuid,uuid,uuid,boolean,text[])', 'execute'), 'clients cannot grant gallery access directly');
+select ok(not has_function_privilege('authenticated', 'public.set_photo_discovery(uuid,uuid,uuid,boolean,text[],boolean)', 'execute'), 'clients cannot grant gallery access directly');
 select ok(not has_function_privilege('anon', 'public.withdraw_face_search(uuid)', 'execute'), 'anonymous SQL cannot withdraw others searches');
 select ok(not has_function_privilege('authenticated', 'public.claim_submission_image(uuid,text)', 'execute'), 'clients cannot claim hashes directly');
 select ok(has_function_privilege('service_role', 'public.claim_submission_image(uuid,text)', 'execute'), 'worker can serialize image claims');

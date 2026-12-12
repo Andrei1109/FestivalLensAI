@@ -12,17 +12,8 @@ import type { StorageObjectRef } from "@/shared/contracts/storage";
 import type { Database } from "@/shared/database/database.types";
 import { mapDbError, must } from "@/shared/database/errors";
 import type { Logger } from "pino";
-import { PostgisGeoValidationService } from "@/modules/geography/geo.service";
-import {
-  aiChecks,
-  decide,
-  duplicateCheck,
-  fileCheck,
-  hasHardFailure,
-  locationCheck,
-  timestampCheck,
-  type CheckResult,
-} from "./decision";
+import { resolveLocalTime, parseLocalDateTime } from "@/shared/time/zoned";
+import { aiChecks, decide, duplicateCheck, fileCheck, hasHardFailure, type CheckResult } from "./decision";
 import { SharpExifMetadataService } from "./metadata.service";
 import { originalRef } from "./uploads.service";
 
@@ -31,7 +22,6 @@ import { originalRef } from "./uploads.service";
  * Idempotent: a COMPLETED photo is skipped; derivatives and results are upserted.
  */
 const metadata = new SharpExifMetadataService();
-const geo = new PostgisGeoValidationService();
 
 type AssetKind = "THUMBNAIL" | "PREVIEW" | "DISPLAY";
 
@@ -83,7 +73,7 @@ export async function processPhoto(photoId: string, ctx: ProcessContext): Promis
     await db
       .from("photos")
       .select(
-        "id, festival_id, uploader_user_id, guest_session_id, processing_status, processing_attempts, moderation_status, uploaded_at, created_at",
+        "id, festival_id, uploader_user_id, guest_session_id, processing_status, processing_attempts, moderation_status, face_search_eligible, uploaded_at, created_at",
       )
       .eq("id", photoId)
       .is("deleted_at", null)
@@ -159,34 +149,17 @@ export async function processPhoto(photoId: string, ctx: ProcessContext): Promis
     update.orientation = meta.orientation;
     update.capture_time_kind = meta.captureTime.kind;
     update.capture_local_time = meta.captureTime.kind === "local" ? meta.captureTime.localDateTime : null;
-    update.gps = meta.gps
-      ? `SRID=4326;POINT(${String(meta.gps.longitude)} ${String(meta.gps.latitude)})`
-      : null;
+    // Optional artist matching only. Ambiguous local times cannot assign an artist.
+    const capture = meta.captureTime;
+    const local = capture.kind === "local" ? parseLocalDateTime(capture.localDateTime) : null;
+    const instants = local ? resolveLocalTime(local, festival.timezone) : [];
+    const instant = capture.kind === "exact" ? capture.instant : instants.length === 1 ? instants[0] : null;
+    update.captured_at =
+      instant && instant.getTime() <= Date.parse(photo.uploaded_at ?? photo.created_at) + 600000
+        ? instant.toISOString()
+        : null;
 
-    // ---- 4. location
-    await stage("location");
-    const where = await geo.checkPointInFestival({
-      festivalId,
-      latitude: meta.gps?.latitude ?? null,
-      longitude: meta.gps?.longitude ?? null,
-    });
-    checks.push(locationCheck(where, env.PHOTO_MISSING_GPS_POLICY));
-
-    // ---- 5. time
-    await stage("timestamp");
-    const uploadedAt = new Date(photo.uploaded_at ?? photo.created_at);
-    const time = timestampCheck(meta.captureTime, {
-      startsAt: new Date(festival.starts_at),
-      endsAt: new Date(festival.ends_at),
-      timezone: festival.timezone,
-      toleranceMinutes: env.PHOTO_TIME_TOLERANCE_MINUTES,
-      notAfter: new Date(uploadedAt.getTime() + 10 * 60_000),
-    });
-    const { capturedAt, ...timeResult } = time;
-    checks.push(timeResult);
-    update.captured_at = capturedAt?.toISOString() ?? null;
-
-    // ---- 6. derivatives (stripped of EXIF/GPS) — also what the AI sees
+    // ---- 4. derivatives (stripped of EXIF/GPS) — also what the AI sees
     await stage("derivatives");
     const derivatives = await renderDerivatives(bytes, env.IMAGE_MAX_PIXELS);
     for (const d of derivatives) {
@@ -207,7 +180,7 @@ export async function processPhoto(photoId: string, ctx: ProcessContext): Promis
       if (error) throw mapDbError(error, "Photo asset");
     }
 
-    // ---- 7. AI (skipped when a cheap check already rejects: saves cost)
+    // ---- 5. AI (skipped when a cheap check already rejects: saves cost)
     if (!hasHardFailure(checks)) {
       await stage("ai");
       let ai: ImageValidationResult | { error: "unavailable" };
@@ -218,16 +191,7 @@ export async function processPhoto(photoId: string, ctx: ProcessContext): Promis
           imageRef: derivativeRef(festivalId, photoId, "PREVIEW"),
           purpose: "festival_photo",
           subject: { photoId },
-          visualRules: env.FESTIVAL_PHOTO_VISION_ENABLED
-            ? [
-                {
-                  id: "festival_context",
-                  type: "festival_context",
-                  description: "The photo plausibly shows a live music festival, concert or event scene.",
-                  required: true,
-                },
-              ]
-            : [],
+          visualRules: [],
           correlationId: ctx.correlationId,
         });
       } catch (err) {
@@ -252,7 +216,7 @@ export async function processPhoto(photoId: string, ctx: ProcessContext): Promis
     }
   }
 
-  // ---- 8. decision + persistence
+  // ---- 6. decision + persistence
   await stage("decision");
   const decision = decide(checks);
   const rows = checks.map((c) => {
@@ -272,7 +236,9 @@ export async function processPhoto(photoId: string, ctx: ProcessContext): Promis
   if (saved.error) throw mapDbError(saved.error, "Validation result");
 
   const faceIndex =
-    env.FEATURE_FACE_SEARCH_ENABLED && decision.moderationStatus === "APPROVED" ? "PENDING" : "DISABLED";
+    env.FEATURE_FACE_SEARCH_ENABLED && photo.face_search_eligible && decision.moderationStatus === "APPROVED"
+      ? "PENDING"
+      : "DISABLED";
   const finished = await db
     .from("photos")
     .update({

@@ -2,7 +2,7 @@
 
 Code: `src/modules/challenges/` (`domain/rules.ts`, `domain/evaluate.ts`, `processing.service.ts`).
 
-## Rule schema v1
+## Rule schema v2
 
 Each rule has the shape `{ id: [a-z0-9_-]{1,40}, type, required (default true), ...params }`. A challenge has 1–10 rules, and rule ids must be unique.
 
@@ -15,7 +15,6 @@ Each rule has the shape `{ id: [a-z0-9_-]{1,40}, type, required (default true), 
 | `brand_booth`         | `description`, `referenceAssetIds?[≤3]`                                           | VISUAL       |
 | `minimum_people`      | `count 1..50` (counting only, never identification)                               | VISUAL       |
 | `visual_context`      | `description`                                                                     | VISUAL       |
-| `festival_context`    | —                                                                                 | VISUAL       |
 
 Templates (`challenge_templates`, reference data) restrict the allowed types and require some of them. Each template is configuration, not code.
 
@@ -29,19 +28,9 @@ Templates (`challenge_templates`, reference data) restrict the allowed types and
 
 1. **File:** real format (magic bytes), size and pixel limits.
 2. **Duplicate:** identical bytes already submitted to the challenge give `DUPLICATE_SUBMISSION` (rejected and risk-flagged).
-3. **Metadata:** EXIF is read from the original. GPS and capture time are untrusted signals. A likely screenshot or messaging export is risk-flagged.
-4. **Derivatives:** EXIF-free `preview` (AI and sponsor use) and `thumbnail`.
-5. **Geo/time rules:**
-   - Point-in-zone is checked with PostGIS.
-   - A local EXIF time is resolved in the festival timezone. An ambiguous time (DST) is `UNCERTAIN`.
-   - A time more than 10 minutes after submission is `FUTURE_TIMESTAMP`.
-   - Missing GPS follows `gps_policy`:
-
-     | `gps_policy`               | Result for missing GPS |
-     | -------------------------- | ---------------------- |
-     | `REQUIRED`                 | FAIL                   |
-     | `MANUAL_REVIEW_IF_MISSING` | UNCERTAIN              |
-     | `NOT_REQUIRED`             | SKIPPED                |
+3. **Metadata** is unnecessary for participation. The photo worker ignores EXIF location and time.
+4. **Derivatives** include a stripped preview for AI and sponsor use and a thumbnail.
+5. **Presence** is verified in the creation transaction before any upload authorization. PostGIS checks the device against the event perimeter and any required subzones. Only the server timestamp, boundary ID and revision, and matching zone IDs are retained. The worker uses these values to apply the versioned rules. Existing `capture_time_window` limits apply to the server admission time. Missing presence blocks validation and allocation.
 
 6. **AI:** skipped when a required geo/time rule or a pre-check already fails.
    - Visual rules are turned into server-written requirement texts; brand text is embedded only as data.
@@ -72,8 +61,7 @@ Organizers use `/organizer/festivals/{id}/submissions` (ADR-012). Every decision
 ## Automatic product holding
 
 A custom challenge can include the required `product_held` rule with `productName`.
-It also requires mandatory zone, capture-window and matching product rules, with at least one product reference.
-These versions enforce GPS even when the challenge's general GPS policy is permissive.
+It requires a matching product rule with at least one product reference. The event perimeter and active windows apply even without additional zone or time rules.
 Only passing deterministic checks reach paid vision. Uncertain evidence is rejected with `RETAKE_PHOTO`.
 Provider failures retry and ultimately fail processing. Organizer review cannot override these versions.
 An approved submission resumes pending reward allocation on job retry without another vision request.

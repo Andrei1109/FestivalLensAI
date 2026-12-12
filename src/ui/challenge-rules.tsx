@@ -9,9 +9,8 @@ const ruleKinds = [
   ["brand_booth", "Standul brandului"],
   ["minimum_people", "Număr minim de persoane"],
   ["visual_context", "Context vizual"],
-  ["festival_context", "Context de festival"],
   ["required_zone", "Zonă obligatorie"],
-  ["capture_time_window", "Intervalul de captură"],
+  ["capture_time_window", "Intervalul de participare"],
 ] as const;
 
 type Kind = (typeof ruleKinds)[number][0];
@@ -56,7 +55,7 @@ export function ChallengeRules({
   required?: boolean;
 }) {
   const [raw, setRaw] = useState(initial || "[]");
-  const [kind, setKind] = useState<Kind>("festival_context");
+  const [kind, setKind] = useState<Kind>("required_product");
   const rules = parseRules(raw);
   function update(index: number, key: string, value: unknown) {
     if (rules)

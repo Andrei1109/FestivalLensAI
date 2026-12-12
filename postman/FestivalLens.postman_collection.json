@@ -1140,7 +1140,7 @@
           }
         },
         {
-          "name": "Poll photo 2 status (expect rejected: outside)",
+          "name": "Poll photo 2 status (GPS ignored)",
           "event": [
             {
               "listen": "test",
@@ -1155,7 +1155,7 @@
                   "  pm.execution.setNextRequest(pm.info.requestName);",
                   "} else {",
                   "  pm.collectionVariables.unset(key);",
-                  "  pm.test(\"photo 2 rejected or in review\", () => pm.expect(b.moderationStatus).to.be.oneOf([\"REJECTED\", \"MANUAL_REVIEW\"]));",
+                  "  pm.test(\"GPS does not reject\", () => pm.expect(b.reasonCodes).not.to.include(\"OUTSIDE_FESTIVAL_ZONE\"));",
                   "}"
                 ]
               }
@@ -1956,7 +1956,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"contentType\": \"image/jpeg\",\n  \"sizeBytes\": 5000000,\n  \"termsAccepted\": true,\n  \"termsVersion\": \"{{termsVersion}}\",\n  \"sponsorPhotoAccessConsent\": true\n}",
+              "raw": "{\n  \"contentType\": \"image/jpeg\",\n  \"sizeBytes\": 5000000,\n  \"termsAccepted\": true,\n  \"termsVersion\": \"{{termsVersion}}\",\n  \"location\": {\n    \"latitude\": 44.422,\n    \"longitude\": 26.102,\n    \"accuracyMeters\": 8,\n    \"observedAt\": \"{{$isoTimestamp}}\"\n  },\n  \"sponsorPhotoAccessConsent\": true\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -2256,11 +2256,9 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"status 201\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([201]));",
+                  "pm.test(\"status 422\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([422]));",
                   "const b = pm.response.json();",
-                  "pm.collectionVariables.set(\"submission2Id\", b.submissionId);",
-                  "pm.collectionVariables.set(\"submission2Url\", b.upload.url);",
-                  "pm.collectionVariables.set(\"submission2Type\", b.upload.headers[\"content-type\"]);"
+                  "pm.test(\"outside before upload\", () => pm.expect(b.code).to.eql(\"OUTSIDE_ZONE\"));"
                 ]
               }
             }
@@ -2283,7 +2281,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"contentType\": \"image/jpeg\",\n  \"sizeBytes\": 5000000,\n  \"termsAccepted\": true,\n  \"termsVersion\": \"{{termsVersion}}\"\n}",
+              "raw": "{\n  \"contentType\": \"image/jpeg\",\n  \"sizeBytes\": 5000000,\n  \"termsAccepted\": true,\n  \"termsVersion\": \"{{termsVersion}}\",\n  \"location\": {\n    \"latitude\": 43,\n    \"longitude\": 26,\n    \"accuracyMeters\": 8,\n    \"observedAt\": \"{{$isoTimestamp}}\"\n  }\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -2291,98 +2289,6 @@
               }
             },
             "url": "{{baseUrl}}/challenges/{{challengeId}}/submissions"
-          }
-        },
-        {
-          "name": "PUT outside photo",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"status 200 or 201\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([200,201]));"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "method": "PUT",
-            "header": [
-              {
-                "key": "content-type",
-                "value": "{{submission2Type}}"
-              },
-              {
-                "key": "x-upsert",
-                "value": "false"
-              }
-            ],
-            "body": {
-              "mode": "file",
-              "file": {
-                "src": "outside-photo.jpg"
-              }
-            },
-            "url": "{{submission2Url}}",
-            "description": "Direct upload to Supabase Storage with the signed URL (no API token)."
-          }
-        },
-        {
-          "name": "Fan 2: complete",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"status 202\", () => pm.expect(pm.response.code, pm.response.text()).to.be.oneOf([202]));"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{fan2Token}}"
-              }
-            ],
-            "url": "{{baseUrl}}/submissions/{{submission2Id}}/complete"
-          }
-        },
-        {
-          "name": "Fan 2: poll (expect REJECTED, OUTSIDE_ZONE)",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "const b = pm.response.json();",
-                  "const key = \"poll_\" + pm.info.requestId; const n = Number(pm.collectionVariables.get(key) || 0);",
-                  "if (!(b.processingStatus === \"COMPLETED\" || b.processingStatus === \"FAILED\") && n < 30) {",
-                  "  pm.collectionVariables.set(key, n + 1);",
-                  "  setTimeout(() => {}, 2000);",
-                  "  pm.execution.setNextRequest(pm.info.requestName);",
-                  "} else {",
-                  "  pm.collectionVariables.unset(key);",
-                  "  pm.test(\"rejected outside the zone\", () => { pm.expect(b.validationStatus).to.eql(\"REJECTED\"); pm.expect(b.reasonCodes).to.include(\"OUTSIDE_ZONE\"); });",
-                  "}"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{fan2Token}}"
-              }
-            ],
-            "url": "{{baseUrl}}/submissions/{{submission2Id}}"
           }
         },
         {

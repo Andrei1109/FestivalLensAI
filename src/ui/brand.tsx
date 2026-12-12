@@ -39,7 +39,6 @@ const challengeFields = [
   field("maxWinners", "Număr maxim de câștigători", "number"),
   field("maxAttemptsPerUser", "Încercări per participant", "number"),
   field("maxRewardsPerUser", "Recompense per participant", "number"),
-  select("gpsPolicy", "Politica locației", ["MANUAL_REVIEW_IF_MISSING", "REQUIRED", "NOT_REQUIRED"]),
   field("requiresAgeConfirmation", "Confirmarea vârstei", "checkbox"),
 ];
 const states = ["DRAFT", "SCHEDULED", "ACTIVE", "PAUSED", "ENDED", "ARCHIVED"];
@@ -328,6 +327,10 @@ function Challenges({ id, challenge, manage }: { id: string; challenge?: string;
     <div className="stack">
       {manage && (
         <Panel title="Provocare nouă">
+          <p>
+            Participanții trebuie să fie în perimetrul stabilit de organizator. Adaugă o regulă vizuală
+            obligatorie.
+          </p>
           <TemplatePicker onSelect={setTemplate} />
           <ActionForm
             key={scalar(template?.id)}
@@ -340,7 +343,7 @@ function Challenges({ id, challenge, manage }: { id: string; challenge?: string;
               {
                 ...field("rules", "Reguli de validare", "rules", true),
                 initial: template
-                  ? JSON.stringify(template.rules ?? template.defaultRules ?? {}, null, 2)
+                  ? JSON.stringify(template.rules ?? template.defaultRules ?? [], null, 2)
                   : "",
               },
             ]}

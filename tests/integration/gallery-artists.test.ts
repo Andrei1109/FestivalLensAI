@@ -27,7 +27,7 @@ import * as statsOverview from "@/app/api/v1/organizer/festivals/[festivalId]/st
 import * as statsPhotos from "@/app/api/v1/organizer/festivals/[festivalId]/stats/photos/route";
 import * as activityFeed from "@/app/api/v1/organizer/festivals/[festivalId]/activity/route";
 import { overrideServices } from "@/infrastructure/services";
-import { processPhoto } from "@/modules/photos/processing.service";
+import { matchArtists, processPhoto } from "@/modules/photos/processing.service";
 import { InMemoryJobService } from "@/shared/contracts/testing/in-memory-jobs";
 import {
   MockImageValidationService,
@@ -150,7 +150,7 @@ beforeAll(async () => {
     }),
     await syntheticJpeg({
       seed: 12,
-      exif: { gps: { latitude: 44.35, longitude: 26.05 }, dateTimeOriginal: exifTime(-3600_000) },
+      exif: { gps: { latitude: 44.35, longitude: 26.05 } },
     }),
     await syntheticJpeg({
       seed: 13,
@@ -300,7 +300,7 @@ describe("artist portal", () => {
       "/x",
       { params: { performanceId }, token: artist },
     );
-    expect(photos.body.items.map((i) => i.confidence)).toEqual(["HIGH", "HIGH"]);
+    expect(photos.body.items.map((i) => i.confidence)).toEqual(["LOW", "LOW"]);
     expect(photos.body.items.every((i) => i.publishable)).toBe(true);
     expect(
       (await call(performancePhotos.GET, "GET", "/x", { params: { performanceId }, token: organizer }))
@@ -463,4 +463,35 @@ describe("organizer statistics (STAT-01..03)", () => {
         .status,
     ).toBe(400);
   });
+});
+
+it("withdraws time-only artist access when a second stage overlaps", async () => {
+  const options = { params: { festivalId }, token: organizer };
+  const stage = await call<{ id: string }>(stages.POST, "POST", "/x", {
+    ...options,
+    body: { name: "Second" },
+  });
+  const band = await call<{ artistId: string }>(artists.POST, "POST", "/x", {
+    ...options,
+    body: { name: "Other band" },
+  });
+  const perf = await call(performances.POST, "POST", "/x", {
+    ...options,
+    body: {
+      stageId: stage.body.id,
+      artistId: band.body.artistId,
+      startsAt: new Date(now - 3600000).toISOString(),
+      endsAt: new Date(now - 600000).toISOString(),
+    },
+  });
+  expect(perf.status).toBe(201);
+  expect(await matchArtists(photo.reviewed)).toBe(0);
+  expect(
+    (
+      await call(download.POST, "POST", "/x", {
+        params: { festivalId, photoId: photo.reviewed },
+        token: artist,
+      })
+    ).status,
+  ).toBe(404);
 });

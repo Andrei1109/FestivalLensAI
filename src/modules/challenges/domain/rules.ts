@@ -2,11 +2,11 @@ import { z } from "zod";
 import type { VisualRule } from "@/shared/contracts/image-validation";
 
 /**
- * CHALL-02/03 — Generic rule engine, schema version 1.
+ * CHALL-02/03 — Generic rule engine, schema version 2.
  * Templates are configuration (DB `challenge_templates`); every challenge is a list of these rules.
  * Brand-supplied text is bounded and later passed to the AI only as data (see ai-vision/prompt.ts).
  */
-export const RULE_SCHEMA_VERSION = 1;
+export const RULE_SCHEMA_VERSION = 2;
 
 const ruleId = z.string().regex(/^[a-z0-9_-]{1,40}$/, "lowercase letters, digits, _ or -");
 const label = (max: number) => z.string().trim().min(1).max(max);
@@ -31,7 +31,6 @@ export const ruleSchema = z.discriminatedUnion("type", [
   z.object({ ...base, type: z.literal("brand_booth"), description: label(300), referenceAssetIds: assetIds }),
   z.object({ ...base, type: z.literal("minimum_people"), count: z.number().int().min(1).max(50) }),
   z.object({ ...base, type: z.literal("visual_context"), description: label(300) }),
-  z.object({ ...base, type: z.literal("festival_context") }),
   z.object({ ...base, type: z.literal("required_zone"), zoneIds: z.array(z.uuid()).min(1).max(10) }),
   z.object({
     ...base,
@@ -55,20 +54,21 @@ export const rulesSchema = z
     const held = rules.find((rule) => rule.type === "product_held");
     if (
       held &&
-      (!rules.some((rule) => rule.type === "required_zone" && rule.required) ||
-        !rules.some((rule) => rule.type === "capture_time_window" && rule.required) ||
-        !rules.some(
-          (rule) =>
-            rule.type === "required_product" &&
-            rule.required &&
-            rule.productName === held.productName &&
-            (rule.referenceAssetIds?.length ?? 0) > 0,
-        ))
+      !rules.some(
+        (rule) =>
+          rule.type === "required_product" &&
+          rule.required &&
+          rule.productName === held.productName &&
+          (rule.referenceAssetIds?.length ?? 0) > 0,
+      )
     ) {
       ctx.addIssue({
         code: "custom",
-        message: "Holding challenges require a zone, capture window and matching product reference.",
+        message: "Holding challenges require a matching product reference.",
       });
+    }
+    if (!rules.some((rule) => rule.required && VISUAL_TYPES.has(rule.type))) {
+      ctx.addIssue({ code: "custom", message: "Include a required visual check for this challenge." });
     }
     const seen = new Set<string>();
     rules.forEach((r, i) => {
@@ -80,6 +80,16 @@ export const rulesSchema = z
     });
   });
 
+/** Locked v1 rules remain auditable. Never send obsolete scene requests to vision. */
+export function readStoredRules(value: unknown) {
+  const current = Array.isArray(value)
+    ? value.filter(
+        (r: unknown) => !(r && typeof r === "object" && "type" in r && r.type === "festival_context"),
+      )
+    : value;
+  return rulesSchema.safeParse(current);
+}
+
 export const VISUAL_TYPES = new Set<RuleType>([
   "required_product",
   "product_held",
@@ -87,7 +97,6 @@ export const VISUAL_TYPES = new Set<RuleType>([
   "brand_booth",
   "minimum_people",
   "visual_context",
-  "festival_context",
 ]);
 
 export interface TemplateConfig {
@@ -156,11 +165,6 @@ export function toVisualRule(rule: ChallengeRule): VisualRule | null {
       };
     case "visual_context":
       return { ...common, description: `The photo shows: ${rule.description}` };
-    case "festival_context":
-      return {
-        ...common,
-        description: "The photo plausibly shows a live music festival, concert or event scene.",
-      };
     default:
       return null;
   }

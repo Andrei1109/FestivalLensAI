@@ -4,7 +4,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(20);
+select plan(25);
 
 create temporary table ids as
 select
@@ -29,6 +29,15 @@ create temporary table r as select
   '[{"id":"person","type":"minimum_people","count":1,"required":true}]'::jsonb as v1,
   '[{"id":"person","type":"minimum_people","count":2,"required":true}]'::jsonb as v2;
 grant select on r to authenticated;
+
+update public.festivals set starts_at=now()-interval '2 hours',ends_at=now()+interval '2 days' where id=(select fest_a from ids);
+update public.festival_zones set archived_at=now() where festival_id=(select fest_a from ids) and kind='FESTIVAL_BOUNDARY';
+select is((select outcome from private.event_presence((select fest_a from ids),44,26,10,now())),'LOCATION_UNAVAILABLE','no boundary fails closed');
+insert into public.festival_zones(festival_id,kind,name,geom) values ((select fest_a from ids),'FESTIVAL_BOUNDARY','Test',st_multi(st_makeenvelope(26,44,27,45,4326)));
+select is((select outcome from private.event_presence((select fest_a from ids),44,26,10,now())),'INSIDE','edge accepted');
+select is((select outcome from private.event_presence((select fest_a from ids),43,26,10,now())),'OUTSIDE_ZONE','outside denied');
+select is((select outcome from private.event_presence((select fest_a from ids),44,26,10,now()-interval '2 min')),'LOCATION_INVALID','stale denied');
+select is((select outcome from private.event_presence((select fest_a from ids),44,26,51,now())),'LOCATION_INVALID','imprecise denied');
 
 -- ------------------------------------------------------------ brands
 select pg_temp.login((select org_b from ids));
@@ -87,7 +96,7 @@ select throws_ok(
 select pg_temp.login((select fan from ids));
 select throws_ok(
   $$select * from public.create_challenge_submission(gen_random_uuid(), (select v from t where k = 'chal'),
-      (select fan from ids), 'pgtap-key-0001', 'k', 'image/jpeg', 10, 'v', false, false, interval '1 hour')$$,
+      (select fan from ids), 'pgtap-key-0001', 'k', 'image/jpeg', 10, 'v', false, false, interval '1 hour',44.5,26.5,5,now())$$,
   '42501', null, 'fans cannot call the submission function directly');
 select throws_ok(
   $$select * from public.redeem_reward(repeat('a', 64), (select v from t where k = 'brand'), (select fan from ids))$$,
@@ -98,9 +107,9 @@ insert into public.rewards (festival_id, brand_id, challenge_id, title, total_qu
   select (select fest_a from ids), (select v from t where k = 'brand'), (select v from t where k = 'chal'), 'Prize', 1;
 
 insert into t select 'sub1', submission_id from public.create_challenge_submission(gen_random_uuid(), (select v from t where k = 'chal'),
-  (select fan from ids), 'pgtap-key-0002', 'pgtap/sub1', 'image/jpeg', 10, 'v', false, false, interval '1 hour');
+  (select fan from ids), 'pgtap-key-0002', 'pgtap/sub1', 'image/jpeg', 10, 'v', false, false, interval '1 hour',44.5,26.5,5,now());
 insert into t select 'sub2', submission_id from public.create_challenge_submission(gen_random_uuid(), (select v from t where k = 'chal'),
-  (select org_b from ids), 'pgtap-key-0003', 'pgtap/sub2', 'image/jpeg', 10, 'v', false, false, interval '1 hour');
+  (select org_b from ids), 'pgtap-key-0003', 'pgtap/sub2', 'image/jpeg', 10, 'v', false, false, interval '1 hour',44.5,26.5,5,now());
 update public.challenge_submissions set processing_status = 'COMPLETED', validation_status = 'APPROVED', moderation_status = 'PASSED'
   where id in ((select v from t where k = 'sub1'), (select v from t where k = 'sub2'));
 

@@ -250,19 +250,10 @@ describe("photo upload pipeline", () => {
       moderationStatus: "APPROVED",
       reasonCodes: [],
     });
-    expect(await status(ids[1] ?? "")).toMatchObject({
-      moderationStatus: "REJECTED",
-      reasonCodes: ["OUTSIDE_FESTIVAL_ZONE"],
-    });
-    expect((await status(ids[2] ?? "")).reasonCodes).toEqual([
-      "MISSING_GPS",
-      "MISSING_TIMESTAMP",
-      "MANUAL_REVIEW_REQUIRED",
-    ]);
-    expect(await status(ids[3] ?? "")).toMatchObject({
-      moderationStatus: "REJECTED",
-      reasonCodes: ["OUTSIDE_FESTIVAL_TIME"],
-    });
+    for (const id of ids.slice(1, 4)) {
+      expect(await status(id)).toMatchObject({ moderationStatus: "APPROVED", reasonCodes: [] });
+    }
+    expect(ai.calls.every((c) => c.visualRules?.length === 0)).toBe(true);
     expect(await status(ids[4] ?? "")).toMatchObject({ moderationStatus: "PENDING_REVIEW" });
     expect((await status(ids[5] ?? "")).reasonCodes).toEqual([
       "AI_PROVIDER_UNAVAILABLE",
@@ -279,7 +270,7 @@ describe("photo upload pipeline", () => {
 
     // AI is never called for photos already rejected by cheap checks.
     const aiPhotoIds = new Set(ai.calls.map((c) => c.imageRef.key.split("/")[3]));
-    expect(aiPhotoIds.has(ids[1])).toBe(false);
+    expect(aiPhotoIds.has(ids[1])).toBe(true);
     expect(aiPhotoIds.has(ids[6])).toBe(false);
     expect(ai.calls.every((c) => c.imageRef.area === "festival-photos-derived")).toBe(true);
 
@@ -314,6 +305,51 @@ describe("photo upload pipeline", () => {
     });
     expect(foreign.status).toBe(404);
   });
+
+  it("accepts a 49-file organizer batch without EXIF and runs only safety moderation", async () => {
+    const token = await accessToken(SEED.emails.organizerA);
+    const files = await Promise.all(
+      Array.from({ length: 49 }, (_, index) => syntheticJpeg({ seed: 200 + index, width: 128, height: 96 })),
+    );
+    const init = await call<{ uploadId: string; items: InitItem[] }>(uploads.POST, "POST", "/x", {
+      params: { festivalId },
+      token,
+      headers: { "idempotency-key": `batch49-${now.toString(36)}` },
+      body: {
+        files: files.map((file) => ({ contentType: "image/jpeg", sizeBytes: file.length })),
+        termsAccepted: true,
+        termsVersion: "2026-12",
+      },
+    });
+    expect(init.status).toBe(201);
+    expect(init.body.items).toHaveLength(49);
+    for (const [index, item] of init.body.items.entries()) {
+      const file = files[index];
+      if (!file || !item.upload) throw new Error("Missing file or upload");
+      await putObject(item.upload, file);
+    }
+    const before = ai.calls.length;
+    expect(
+      (
+        await call(complete.POST, "POST", "/x", {
+          params: { festivalId, uploadId: init.body.uploadId },
+          token,
+        })
+      ).status,
+    ).toBe(202);
+    const results = await runQueuedJobs();
+    expect(results).toHaveLength(49);
+    for (const result of results)
+      expect(result).toMatchObject({ status: "completed", moderationStatus: "APPROVED" });
+    expect(ai.calls.slice(before)).toHaveLength(49);
+    expect(ai.calls.slice(before).every((c) => c.visualRules?.length === 0)).toBe(true);
+    const stored = await adminClient()
+      .from("photos")
+      .select("gps,captured_at")
+      .eq("upload_session_id", init.body.uploadId);
+    expect(stored.data).toHaveLength(49);
+    expect(stored.data?.every((photo) => photo.gps === null && photo.captured_at === null)).toBe(true);
+  }, 90000);
 
   it("marks photos whose upload never arrived", async () => {
     const init = await call<{ uploadId: string; items: InitItem[] }>(uploads.POST, "POST", "/x", {

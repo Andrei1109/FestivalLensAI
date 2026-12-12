@@ -19,7 +19,6 @@ describe("parseEnv", () => {
     expect(env.APP_ENV).toBe("local");
     expect(env.INNGEST_DEV).toBe(true);
     expect(env.FEATURE_FACE_SEARCH_ENABLED).toBe(false);
-    expect(env.PHOTO_MISSING_GPS_POLICY).toBe("manual_review");
     expect(env.UPLOAD_MAX_FILE_BYTES).toBe(25 * 1024 * 1024);
   });
 

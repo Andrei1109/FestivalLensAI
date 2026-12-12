@@ -2,7 +2,7 @@
 
 FestivalLens AI backend is a **modular monolith**: one Next.js (App Router) application that exposes versioned REST route handlers, backed by Supabase (Postgres + PostGIS, Auth, Storage) with durable background jobs on Inngest.
 
-No frontend is implemented in this repository at this stage.
+The Next.js frontend and API share an origin. Event uploads and challenge submissions use separate private storage paths.
 
 ## Runtime view
 
@@ -87,8 +87,9 @@ Inngest functions (ADR-001) for: `photo.process`, `photo.thumbnail.generate`, `p
 
 ## Feature flags
 
-| Flag                          | Default         | Notes                                                                    |
-| ----------------------------- | --------------- | ------------------------------------------------------------------------ |
-| `FEATURE_FACE_SEARCH_ENABLED` | `false`         | Must stay false in production until legal/privacy approval is documented |
-| `IMAGE_VALIDATION_PROVIDER`   | `mock`          | `mock` is rejected by env validation in production                       |
-| `PHOTO_MISSING_GPS_POLICY`    | `manual_review` | `manual_review` or `reject`. Missing GPS is never treated as a pass      |
+| Flag                          | Default | Notes                                                                    |
+| ----------------------------- | ------- | ------------------------------------------------------------------------ |
+| `FEATURE_FACE_SEARCH_ENABLED` | `false` | Must stay false in production until legal/privacy approval is documented |
+| `IMAGE_VALIDATION_PROVIDER`   | `mock`  | `mock` is rejected by env validation in production                       |
+
+Gallery uploads ignore GPS, scene and capture time for approval. Artist matching uses unambiguous performance time only. Challenges check current device presence with PostGIS before issuing upload credentials. See ADR-016.

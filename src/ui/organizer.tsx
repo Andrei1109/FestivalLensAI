@@ -186,6 +186,10 @@ function Zones({ base }: { base: string }) {
   return (
     <div className="stack">
       <Section title="Adaugă o zonă">
+        <p>
+          Delimitează evenimentul cu zona FESTIVAL_BOUNDARY înainte de publicarea provocărilor. Include în
+          contur și zonele apropiate în care accepți participări.
+        </p>
         <ActionForm
           path={`${base}/zones`}
           title="Creează zona"
@@ -197,7 +201,7 @@ function Zones({ base }: { base: string }) {
         render={(row) => (
           <>
             <h2>{scalar(row.name)}</h2>
-            <Display row={row} keys={["kind", "status"]} />
+            <Display row={row} keys={["id", "kind", "status"]} />
             <details>
               <summary>Editează zona</summary>
               <ActionForm
@@ -422,6 +426,7 @@ function Partners({ base }: { base: string }) {
 function Photos({ id, section }: { id: string; section: string }) {
   const { call, identity } = useSession();
   const [page, setPage] = useState<string | null>(null);
+  const festival = useWork<{ slug: string }>(`/festivals/${id}`, Boolean(identity));
   const base = `/organizer/festivals/${id}`;
   const source =
     section === "gallery"
@@ -431,7 +436,14 @@ function Photos({ id, section }: { id: string; section: string }) {
   const data = useWork<{ items: Photo[]; nextCursor?: string | null }>(path, Boolean(identity));
   return (
     <>
-      <Feedback error={data.error}>{data.isPending ? "Se încarcă fotografiile…" : null}</Feedback>
+      {festival.data?.slug && (
+        <Link className="button" href={`/f/${festival.data.slug}/upload`}>
+          Încarcă fotografii
+        </Link>
+      )}
+      <Feedback error={data.error ?? festival.error}>
+        {data.isPending ? "Se încarcă fotografiile…" : null}
+      </Feedback>
       {data.data?.items.length === 0 && <Feedback>Nu există fotografii în această vizualizare.</Feedback>}
       <PhotoGrid
         items={data.data?.items ?? []}
@@ -469,6 +481,11 @@ function Photos({ id, section }: { id: string; section: string }) {
                   title="Înlocuiește regulile de vizibilitate"
                   fields={[
                     field("eligible", "Eligibilă pentru căutare", "checkbox"),
+                    field(
+                      "allowDownload",
+                      "Permite descărcarea potrivirilor pentru lista de acces",
+                      "checkbox",
+                    ),
                     field("rightsConfirmed", "Confirm drepturile pentru această fotografie", "checkbox"),
                     field("audience", "Identificatori user:… sau guest:…", "list"),
                   ]}
@@ -588,6 +605,8 @@ function Overview({ base }: { base: string }) {
 export function OrganizerScreen({ sections: current, admin }: { sections: string[]; admin: boolean }) {
   const id = current[0] === "festivals" ? current[1] : undefined;
   const key = current[2] ?? "overview";
+  if (current.length > 3 || (id && !sections.some(([slug]) => slug === key)))
+    return <Feedback>Secțiunea nu există.</Feedback>;
   if (!id || admin)
     return (
       <WorkFrame title={admin ? "Administrare" : "Festivaluri"}>

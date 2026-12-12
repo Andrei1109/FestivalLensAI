@@ -66,6 +66,7 @@ const exifNow = () => {
   return `${String(d.getUTCFullYear())}:${p2(d.getUTCMonth() + 1)}:${p2(d.getUTCDate())} ${p2(d.getUTCHours())}:${p2(d.getUTCMinutes())}:${p2(d.getUTCSeconds())}`;
 };
 const atBooth = { latitude: 44.41, longitude: 26.11 };
+const reading = () => ({ ...atBooth, observedAt: new Date().toISOString(), accuracyMeters: 8 });
 const elsewhere = { latitude: 44.48, longitude: 26.18 };
 const square = (x0: number, y0: number, x1: number, y1: number) => ({
   type: "Polygon",
@@ -144,6 +145,7 @@ async function participate(
       sizeBytes: image.byteLength,
       termsAccepted: true,
       termsVersion: "2026-12",
+      location: reading(),
       sponsorPhotoAccessConsent: opts.consent ?? false,
     },
   });
@@ -408,7 +410,13 @@ describe("submissions and rewards", () => {
   let winnerSubmission: string;
 
   it("requires an Idempotency-Key and replays the same submission", async () => {
-    const body = { contentType: "image/jpeg", sizeBytes: 1000, termsAccepted: true, termsVersion: "2026-12" };
+    const body = {
+      location: reading(),
+      contentType: "image/jpeg",
+      sizeBytes: 1000,
+      termsAccepted: true,
+      termsVersion: "2026-12",
+    };
     const noKey = await call(submit.POST, "POST", "/x", { params: { challengeId }, token: fan, body });
     expect(noKey.status).toBe(422);
     const headers = { "idempotency-key": `replay-${run}` };
@@ -451,13 +459,33 @@ describe("submissions and rewards", () => {
 
   it("outside the zone is rejected without calling the AI", async () => {
     const before = aiCalls.length;
-    const id = await participate(fan2, image(202, elsewhere), { key: `out-${run}` });
-    const res = await call<{ validationStatus: string; reasonCodes: string[] }>(submission.GET, "GET", "/x", {
-      params: { submissionId: id },
-      token: fan2,
-    });
-    expect(res.body.validationStatus).toBe("REJECTED");
-    expect(res.body.reasonCodes).toContain("OUTSIDE_ZONE");
+    for (const location of [
+      undefined,
+      { ...reading(), ...elsewhere },
+      { ...reading(), latitude: 43 },
+      { ...reading(), accuracyMeters: 120 },
+      { ...reading(), observedAt: new Date(0).toISOString() },
+    ]) {
+      const res = await call(submit.POST, "POST", "/x", {
+        params: { challengeId },
+        token: fan2,
+        headers: { "idempotency-key": `out-${run}` },
+        body: {
+          contentType: "image/jpeg",
+          sizeBytes: 5000,
+          termsAccepted: true,
+          termsVersion: "2026-12",
+          location,
+        },
+      });
+      expect(res.status).toBe(422);
+    }
+    const rows = await adminClient()
+      .from("challenge_submissions")
+      .select("id")
+      .eq("challenge_id", challengeId)
+      .eq("idempotency_key", `out-${run}`);
+    expect(rows.data).toEqual([]);
     expect(aiCalls.length).toBe(before);
   });
 
@@ -561,7 +589,7 @@ describe("brand analytics", () => {
     const c = res.body.challenges.find((x) => x.challengeId === challengeId);
     expect(c).toMatchObject({
       approved: 2,
-      rejected: 2,
+      rejected: 1,
       rewards: { allocated: 1, redeemed: 1, remaining: 0 },
     });
     expect((await call(analytics.GET, "GET", "/x", { params: { brandId }, token: organizerB })).status).toBe(
@@ -578,7 +606,7 @@ describe("brand analytics", () => {
       },
     );
     expect(d.status).toBe(200);
-    expect(d.body.days[0]?.submissions).toBeGreaterThanOrEqual(4);
+    expect(d.body.days[0]?.submissions).toBe(3);
   });
 
   it("CSV export is built asynchronously and neutralises formulas", async () => {
@@ -645,7 +673,7 @@ describe("automatic held-product pilot", () => {
           })
         ).status,
       ).toBe(200);
-      const winner = await participate(fan, image(801, atBooth), { key: `held-win-${run}` });
+      const winner = await participate(fan, syntheticJpeg({ seed: 801 }), { key: `held-win-${run}` });
       const current = async (id: string) =>
         (
           await call<{ validationStatus: string; rewardStatus: string; reasonCodes: string[] }>(
@@ -669,10 +697,8 @@ describe("automatic held-product pilot", () => {
         body: { decision: "APPROVED" },
       });
       expect(override.status).toBe(409);
-      const outside = await participate(fan, image(803, elsewhere), { key: `held-outside-${run}` });
-      expect((await current(outside)).validationStatus).toBe("REJECTED");
       const claimed = await Promise.all(
-        [winner, outside].map((id) =>
+        [winner, unclear].map((id) =>
           adminClient().rpc("claim_submission_image", {
             p_id: id,
             p_hash: "f".repeat(64),

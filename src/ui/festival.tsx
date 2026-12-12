@@ -477,7 +477,10 @@ function UploadPhotos({ festival, version }: { festival: Festival; version: stri
         </section>
         <aside className="panel upload-status">
           <h2>{done ? "Transfer încheiat" : "Verificare foto"}</h2>
-          <p>Procesarea verifică fișierul, ora și locul capturii. Fotografiile pot intra în moderare.</p>
+          <p>
+            <strong>{festival.name}</strong> · Verificăm fișierele și conținutul înainte de aprobare. Nu ai
+            nevoie de localizare sau de data capturii.
+          </p>
           {files.length > 0 && (
             <div className="upload-progress">
               <p role="status">

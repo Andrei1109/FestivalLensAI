@@ -54,7 +54,8 @@ Chronological evidence (commands and real results) is recorded in [WORKLOG.md](W
 - **Acceptance:** separate local/staging/production. `.env.example` documented. Env validated at startup.
 - **Notes:** done: `.env.example`, Zod validation with production guards (no mock providers, no Inngest dev mode). Remaining: staging/production Supabase projects, Vercel env setup.
 - **Tests:** `tests/unit/shared/env.test.ts` (5 tests).
-- **Limitations:** no cloud environment exists yet (needs accounts). Hosting region decision pending.
+- **Local connectivity check (2026-12-12):** supplied staging configuration saved only in ignored `.env.local` (0600). Supabase Auth health, service-key schema HEAD and Storage bucket listing returned HTTP 200 (7 buckets); OpenAI model metadata GET returned HTTP 200 for both configured models. Publishable-key REST requests returned HTTP 401 (`Secret API key required`). Local startup verification is **BLOCKED** by dependency download timeouts; OpenCV Python/models are also absent (supplied paths target Windows). No functional tests or AI/biometric processing were performed. CORE-04 remains IN_PROGRESS.
+- **Limitations:** staging credentials supplied; publishable-key REST access and local startup remain unresolved. Vercel/production configuration and hosting region decision pending.
 
 ### CORE-05 — Configure private image storage
 
@@ -116,6 +117,7 @@ Chronological evidence (commands and real results) is recorded in [WORKLOG.md](W
 - **Status:** IN_PROGRESS · **Depends on:** AUTH-01, CORE-09
 - **Acceptance:** reusable guards (`requireAuthenticatedUser`, `requireFestivalMembership`, `requireFestivalPermission`, `requireArtistPerformanceAccess`, `requireOrganizerAccess`). Server-side on every protected operation.
 - **Notes:** `AuthorizationService` contract and `PERMISSIONS` map defined (unit-tested).
+- **Production admin provisioning (2026-12-12):** requested; BLOCKED pending identification of the Supabase project used by Vercel. No account or role changes made. AUTH-02 remains IN_PROGRESS.
 
 ### AUTH-03 — Festival-scoped permissions
 
@@ -215,9 +217,9 @@ Chronological evidence (commands and real results) is recorded in [WORKLOG.md](W
 | PHOTO-01 | Photo schema                      | DONE   | FEST-01, ADR-007          | Separate processing/moderation/face-index states. Ownership constraints. Festival-consistent FKs                                      |
 | PHOTO-02 | Direct and multiple uploads       | DONE   | CORE-05, CORE-06, AUTH-04 | Upload sessions, idempotency keys, signed direct uploads, size limits, expiry, verified finalization, job creation                    |
 | PHOTO-03 | Format and size validation        | DONE   | PHOTO-02                  | Magic bytes, JPEG/PNG/WebP (HEIC only if verified), dimension and decompression-bomb limits                                           |
-| PHOTO-04 | EXIF extraction                   | DONE   | —                         | GPS, capture time and offset, orientation, dimensions. Handles missing or corrupt data. No device identifiers                         |
-| PHOTO-05 | GPS vs festival zone              | DONE   | FEST-04, PHOTO-04         | inside/outside/unknown. Configurable missing-GPS policy, never a silent pass                                                          |
-| PHOTO-06 | Timestamp vs festival dates       | DONE   | FEST-03, PHOTO-04         | `VALID / OUTSIDE_FESTIVAL_WINDOW / MISSING_TIMESTAMP / AMBIGUOUS_TIMESTAMP / INVALID_TIMESTAMP`                                       |
+| PHOTO-04 | EXIF extraction                   | DONE   | —                         | Optional time and offset, orientation and dimensions. Never extract GPS or device identifiers                                         |
+| PHOTO-05 | Gallery location independence     | DONE   | FEST-04, PHOTO-04         | ADR-016 replaces GPS checks. Tagged and untagged originals follow the same safety checks                                              |
+| PHOTO-06 | Optional capture time             | DONE   | FEST-03, PHOTO-04         | No capture-time gate for gallery uploads. Ambiguous or missing time cannot create an artist association                               |
 | PHOTO-07 | AI content validation integration | DONE   | CORE-09 (Dev 2 provider)  | Consumes `ImageValidationService`. Mock local only. Never auto-approves on failure                                                    |
 | PHOTO-08 | Processing pipeline               | DONE   | PHOTO-03..07, CORE-06     | Durable, idempotent stages, retries, manual review, restarts, no repeated AI calls                                                    |
 | PHOTO-09 | Thumbnails                        | DONE   | PHOTO-08                  | Orientation preserved, metadata stripped, no GPS, deterministic paths                                                                 |
@@ -226,6 +228,12 @@ Chronological evidence (commands and real results) is recorded in [WORKLOG.md](W
 | PHOTO-12 | Rejection reasons and status      | DONE   | PHOTO-08                  | Stable reason codes. Internal vs user-facing separation                                                                               |
 | PHOTO-13 | Organizer moderation              | DONE   | PHOTO-08, AUTH-02         | Queue, approve/reject/hide, history with actor, reason, previous and new state                                                        |
 | PHOTO-14 | Pipeline integration tests        | DONE   | PHOTO-*                   | Valid, invalid format, oversized, no EXIF, outside zone/time, duplicate, AI timeout, restart, repeated finalize, unauthorized gallery |
+
+### Investigație batch 49 fotografii — 2026-12-12
+
+- **Status:** REVIEW — diagnosticul inițial a fost read-only. ADR-016 modifică politica locală. Starea lotului din staging nu a fost modificată.
+- Sesiunea `d812b2c5-2583-40b1-a786-1bae8c8b2ba6`: 49 procesate `COMPLETED`, dintre care 34 `REJECTED` (`CONTENT_REJECTED`, AI `RULE_NOT_SATISFIED`) și 15 `PENDING_REVIEW`. Toate 49 au `MISSING_GPS` și `MISSING_TIMESTAMP`; verificările FILE, DUPLICATE și AI_MODERATION au trecut pentru toate.
+- Regula cerută de pipeline este `festival_context`: scena trebuie să sugereze un festival, concert sau eveniment. Șase imagini trec AI_CONTENT, nouă sunt incerte; lipsa metadatelor le menține în review. Eventuala schimbare de politică necesită decizia owner-ului. Dovezi și limite în WORKLOG.
 
 ## Phase 5 — Photo discovery and face recognition
 
@@ -246,20 +254,22 @@ Chronological evidence (commands and real results) is recorded in [WORKLOG.md](W
 | FACE-11 | Consent and biometric deletion | TODO      | FACE-04            | Versioned consent, withdrawal, provider-side deletion confirmed or recorded          |
 | FACE-12 | Accuracy and performance tests | TODO      | FACE-06            | Measured vs projected, kept separate                                                 |
 
+Manual suite prepared (2026-12-12): [Facial recognition test plan](FACE_TEST_PLAN.md), with image fixtures, 27 cases and expected outcomes. Not executed; FACE-12 remains TODO until measurements exist.
+
 ## Phase 6 — Artist management
 
-| ID     | Title                       | Status      | Depends on        | Acceptance (summary)                                                 |
-| ------ | --------------------------- | ----------- | ----------------- | -------------------------------------------------------------------- |
-| ART-01 | Artist schema               | DONE        | FEST-01           | Artists separate from accounts. Assignments, favorites, publications |
-| ART-02 | Artist CRUD and assignment  | DONE        | ART-01, AUTH-05   | Organizer-managed. Festival-scoped                                   |
-| ART-03 | Stage and performance slots | DONE        | FEST-08           | Reuses FEST-08 scheduling only                                       |
-| ART-04 | Match by stage location     | DONE        | FEST-04, PHOTO-11 | Approved photos only. Candidate associations                         |
-| ART-05 | Match by timestamp          | DONE        | ART-04, PHOTO-06  | Configurable tolerance. No definitive matches                        |
-| ART-06 | Artist gallery              | DONE        | ART-05            | Only own performances and festivals                                  |
-| ART-07 | Favorites                   | DONE        | ART-06            | Unique per artist and photo. Access re-validated                     |
-| ART-08 | Selected photo publishing   | DONE        | ART-07            | Explicit, revocable, audited. Favorites ≠ publication                |
-| ART-09 | Downloads and sharing       | DONE        | FACE-10           | Reuses shared download service                                       |
-| ART-10 | Artist isolation tests      | IN_PROGRESS | ART-*             | Unrelated artists, cross-festival, revoked, expired URLs             |
+| ID     | Title                         | Status      | Depends on        | Acceptance (summary)                                                          |
+| ------ | ----------------------------- | ----------- | ----------------- | ----------------------------------------------------------------------------- |
+| ART-01 | Artist schema                 | DONE        | FEST-01           | Artists separate from accounts. Assignments, favorites, publications          |
+| ART-02 | Artist CRUD and assignment    | DONE        | ART-01, AUTH-05   | Organizer-managed. Festival-scoped                                            |
+| ART-03 | Stage and performance slots   | DONE        | FEST-08           | Reuses FEST-08 scheduling only                                                |
+| ART-04 | Avoid ambiguous stage matches | DONE        | FEST-04, PHOTO-11 | Approved photos only. No time-only assignment across overlapping performances |
+| ART-05 | Match by timestamp            | DONE        | ART-04, PHOTO-06  | Configurable tolerance. No definitive matches                                 |
+| ART-06 | Artist gallery                | DONE        | ART-05            | Only own performances and festivals                                           |
+| ART-07 | Favorites                     | DONE        | ART-06            | Unique per artist and photo. Access re-validated                              |
+| ART-08 | Selected photo publishing     | DONE        | ART-07            | Explicit, revocable, audited. Favorites ≠ publication                         |
+| ART-09 | Downloads and sharing         | DONE        | FACE-10           | Reuses shared download service                                                |
+| ART-10 | Artist isolation tests        | IN_PROGRESS | ART-*             | Unrelated artists, cross-festival, revoked, expired URLs                      |
 
 ## Phase 7 — Organizer analytics
 
@@ -310,3 +320,9 @@ requirements are validated. Real OpenAI evaluation remains pending.
 Implemented organizer-controlled discovery eligibility and bounded preview audiences, atomic withdrawal, cleanup surviving session deletion, retryable failed indexes and model-version reindexing. Challenge references resolve the configured product assets, duplicate-image claims serialize in SQL, approved rewards have reconciliation, and real environments refuse mock challenge processing. Vision request budgets reserve attempts atomically before paid inference. FACE remains IN_PROGRESS until authorized-data calibration and real-image evaluation. The pilot audience policy supports at most 100 viewers per photo.
 
 Verification for this update: 74 unit tests, 50 integration tests and 105 pgTAP checks pass, as do typecheck, lint, formatting and build. OpenAI authentication and live moderation succeeded. Live product validation is BLOCKED by the provider response `credit_balance_exhausted` / `insufficient_quota`. Authorized real-face accuracy remains unverified. These gates keep the pilot discovery work IN_PROGRESS.
+
+## Two photo flows — 2026-12-12
+
+- **REVIEW** · [Static audit, code review and execution plan](PHOTO_FLOWS_HANDOFF.md), ADR-016.
+- **REVIEW** · Shared uploads, optional artist time signal, matched downloads, device presence, item validation and UI changes implemented locally. ADR-016 supersedes historical PHOTO-05/06 and ART-04 requirements. No staging rollout or historical approvals.
+- **REVIEW** · Organizer upload shortcut and authorized discovery across contributors exercised locally with synthetic images. Browser coverage and remaining limits are recorded in WORKLOG.

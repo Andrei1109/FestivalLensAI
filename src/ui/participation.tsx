@@ -4,7 +4,8 @@ import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { Feedback, Frame, Masthead, Protected, Status } from "./base";
-import { cursor, mutation, request, transfer } from "./http";
+import type { DeviceLocation } from "@/shared/contracts/geo";
+import { ApiError, cursor, mutation, request, transfer } from "./http";
 import type { PageData, SignedUpload } from "./http";
 import { useSession } from "./session";
 
@@ -36,6 +37,43 @@ interface Reward {
   challenge: { title: string | null; brandName: string | null };
 }
 
+function currentLocation(): Promise<DeviceLocation> {
+  return new Promise((resolve, reject) => {
+    if (!("geolocation" in navigator) || !window.isSecureContext) {
+      reject(
+        new Error("Localizarea nu este disponibilă în acest browser. Folosește o conexiune securizată."),
+      );
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      ({ coords, timestamp }) => {
+        if (coords.accuracy <= 0 || coords.accuracy > 50) {
+          reject(new Error("Localizarea este imprecisă. Activează locația precisă și încearcă din nou."));
+          return;
+        }
+        resolve({
+          latitude: coords.latitude,
+          longitude: coords.longitude,
+          accuracyMeters: coords.accuracy,
+          observedAt: new Date(timestamp).toISOString(),
+        });
+      },
+      (error) => {
+        reject(
+          new Error(
+            error.code === 1
+              ? "Permite accesul la locație în setările browserului pentru a participa."
+              : error.code === 3
+                ? "Localizarea a durat prea mult. Încearcă din nou."
+                : "Locația nu este disponibilă. Verifică GPS-ul și încearcă din nou.",
+          ),
+        );
+      },
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 },
+    );
+  });
+}
+
 function Entry({ challenge, slug, version }: { challenge: Challenge; slug: string; version: string }) {
   const { identity, call } = useSession();
   const router = useRouter();
@@ -64,21 +102,25 @@ function Entry({ challenge, slug, version }: { challenge: Challenge; slug: strin
         setBusy(true);
         setError(null);
         attempt.current.key ||= crypto.randomUUID();
-        void call<{ submissionId: string; upload: SignedUpload | null }>(
-          `/challenges/${challenge.id}/submissions`,
-          mutation(
-            "POST",
-            {
-              contentType: file.type,
-              sizeBytes: file.size,
-              termsAccepted: true,
-              termsVersion: version,
-              ageConfirmed: values.has("age"),
-              sponsorPhotoAccessConsent: values.has("sponsor"),
-            },
-            attempt.current.key,
-          ),
-        )
+        void currentLocation()
+          .then((location) =>
+            call<{ submissionId: string; upload: SignedUpload | null }>(
+              `/challenges/${challenge.id}/submissions`,
+              mutation(
+                "POST",
+                {
+                  location,
+                  contentType: file.type,
+                  sizeBytes: file.size,
+                  termsAccepted: true,
+                  termsVersion: version,
+                  ageConfirmed: values.has("age"),
+                  sponsorPhotoAccessConsent: values.has("sponsor"),
+                },
+                attempt.current.key,
+              ),
+            ),
+          )
           .then(async (result) => {
             if (result.upload && !attempt.current.sent) {
               await transfer(result.upload, file);
@@ -87,7 +129,10 @@ function Entry({ challenge, slug, version }: { challenge: Challenge; slug: strin
             await call(`/submissions/${result.submissionId}/complete`, mutation("POST"));
             router.push(`/account/submissions/${result.submissionId}`);
           })
-          .catch(setError)
+          .catch((cause: unknown) => {
+            if (cause instanceof ApiError && cause.status === 410) attempt.current = { key: "", sent: false };
+            setError(cause);
+          })
           .finally(() => {
             setBusy(false);
           });
@@ -95,6 +140,10 @@ function Entry({ challenge, slug, version }: { challenge: Challenge; slug: strin
     >
       <fieldset disabled={busy} className="panel stack">
         <legend>Participă cu o fotografie</legend>
+        <p>
+          La trimitere, folosim locația dispozitivului o singură dată pentru a verifica dacă ești în zona
+          provocării. Nu salvăm coordonatele. Apoi verificăm fotografia.
+        </p>
         <label className="field">
           Alege fotografia
           <input type="file" name="photo" accept="image/jpeg,image/png,image/webp" required />

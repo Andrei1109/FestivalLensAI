@@ -300,57 +300,64 @@ export function ActionForm({
           });
       }}
     >
-      {fields.map((input) => (
-        <label className={input.type === "checkbox" ? "check" : "field"} key={input.name}>
-          {input.type === "checkbox" ? (
-            <>
-              <input name={input.name} type="checkbox" defaultChecked={input.initial === true} />
-              {input.label}
-            </>
-          ) : (
-            <>
-              {input.label}
-              {input.type === "select" ? (
-                <select
-                  name={input.name}
-                  required={input.required}
-                  defaultValue={String(input.initial ?? "")}
-                >
-                  <option value="">Alege…</option>
-                  {input.options?.map((option) => (
-                    <option key={option}>{option}</option>
-                  ))}
-                </select>
-              ) : input.type === "rules" ? (
-                <ChallengeRules
-                  name={input.name}
-                  initial={String(input.initial ?? "")}
-                  required={input.required}
-                />
-              ) : input.type === "geometry" ? (
-                <GeometryField
-                  name={input.name}
-                  initial={String(input.initial ?? "")}
-                  required={input.required}
-                />
-              ) : input.type === "textarea" || input.type === "json" ? (
-                <textarea
-                  name={input.name}
-                  required={input.required}
-                  defaultValue={String(input.initial ?? "")}
-                />
-              ) : (
-                <input
-                  name={input.name}
-                  type={input.type === "list" ? "text" : (input.type ?? "text")}
-                  required={input.required}
-                  defaultValue={String(input.initial ?? "")}
-                />
-              )}
-            </>
-          )}
-        </label>
-      ))}
+      {fields.map((input) =>
+        input.type === "rules" || input.type === "geometry" ? (
+          <fieldset key={input.name} className="field">
+            <legend>{input.label}</legend>
+            {input.type === "rules" ? (
+              <ChallengeRules
+                name={input.name}
+                initial={String(input.initial ?? "")}
+                required={input.required}
+              />
+            ) : (
+              <GeometryField
+                name={input.name}
+                initial={String(input.initial ?? "")}
+                required={input.required}
+              />
+            )}
+          </fieldset>
+        ) : (
+          <label className={input.type === "checkbox" ? "check" : "field"} key={input.name}>
+            {input.type === "checkbox" ? (
+              <>
+                <input name={input.name} type="checkbox" defaultChecked={input.initial === true} />
+                {input.label}
+              </>
+            ) : (
+              <>
+                {input.label}
+                {input.type === "select" ? (
+                  <select
+                    name={input.name}
+                    required={input.required}
+                    defaultValue={String(input.initial ?? "")}
+                  >
+                    <option value="">Alege…</option>
+                    {input.options?.map((option) => (
+                      <option key={option}>{option}</option>
+                    ))}
+                  </select>
+                ) : input.type === "textarea" || input.type === "json" ? (
+                  <textarea
+                    name={input.name}
+                    required={input.required}
+                    defaultValue={String(input.initial ?? "")}
+                  />
+                ) : (
+                  <input
+                    name={input.name}
+                    type={input.type === "list" ? "text" : (input.type ?? "text")}
+                    required={input.required}
+                    defaultValue={String(input.initial ?? "")}
+                  />
+                )}
+              </>
+            )}
+          </label>
+        ),
+      )}
       <button className="button small" disabled={busy}>
         {busy ? "Se salvează…" : title}
       </button>

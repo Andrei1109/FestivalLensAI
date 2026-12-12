@@ -12,6 +12,40 @@ servers:
 tags:
   - name: System
 paths:
+  /challenges/{challengeId}/submissions:
+    post:
+      operationId: createChallengeSubmission
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: challengeId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [contentType, sizeBytes, termsAccepted, termsVersion, location]
+              properties:
+                contentType: { enum: [image/jpeg, image/png, image/webp] }
+                sizeBytes: { type: integer, minimum: 1 }
+                termsAccepted: { const: true }
+                termsVersion: { type: string }
+                ageConfirmed: { type: boolean }
+                sponsorPhotoAccessConsent: { type: boolean }
+                location:
+                  type: object
+                  required: [latitude, longitude, accuracyMeters, observedAt]
+                  properties:
+                    latitude: { type: number, minimum: -90, maximum: 90 }
+                    longitude: { type: number, minimum: -180, maximum: 180 }
+                    accuracyMeters: { type: number, exclusiveMinimum: 0, maximum: 50 }
+                    observedAt: { type: string, format: date-time }
+      responses:
+        "201": { description: Accepted location and reserved an upload }
+        "200": { description: Existing attempt }
+        "422": { description: Invalid location or outside the permitted area }
+        "503": { description: Perimeter unavailable }
   /health:
     get:
       tags: [System]
@@ -104,6 +138,27 @@ paths:
       responses:
         "200":
           description: Success
+  /festivals/{festivalId}/face-searches/{searchId}/results/{photoId}/download:
+    post:
+      operationId: downloadMatchedPhoto
+      security: [{ bearerAuth: [] }, { guestSession: [] }]
+      parameters:
+        - { name: festivalId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: searchId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: photoId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Temporary DISPLAY download for an authorized result
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [photoId, url, expiresAt]
+                properties:
+                  photoId: { type: string, format: uuid }
+                  url: { type: string, format: uri }
+                  expiresAt: { type: string, format: date-time }
+        "404": { description: Result unavailable }
   /organizer/festivals/{festivalId}/photos/{photoId}/discovery:
     put:
       operationId: setPhotoDiscovery
@@ -121,6 +176,7 @@ paths:
               required: [eligible, rightsConfirmed, audience]
               properties:
                 eligible: { type: boolean }
+                allowDownload: { type: boolean, default: false }
                 rightsConfirmed: { const: true }
                 audience:
                   type: array

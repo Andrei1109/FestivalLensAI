@@ -4,7 +4,14 @@
  *
  * GeoJSON coordinate order is [longitude, latitude] (RFC 7946), WGS84 / SRID 4326.
  */
-export const GEO_CONTRACT_VERSION = "1.0.0";
+export const GEO_CONTRACT_VERSION = "1.1.0";
+
+export interface DeviceLocation {
+  latitude: number;
+  longitude: number;
+  accuracyMeters: number;
+  observedAt: string;
+}
 
 export type Position = [longitude: number, latitude: number];
 

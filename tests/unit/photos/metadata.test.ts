@@ -54,7 +54,7 @@ describe("file validation (PHOTO-03)", () => {
 });
 
 describe("metadata extraction (PHOTO-04)", () => {
-  it("reads GPS and an exact capture time from EXIF with offset", async () => {
+  it("ignores GPS and an exact capture time from EXIF with offset", async () => {
     const jpeg = await syntheticJpeg({
       exif: {
         gps: { latitude: 44.4268, longitude: -26.1025 },
@@ -63,8 +63,7 @@ describe("metadata extraction (PHOTO-04)", () => {
       },
     });
     const meta = await svc.extractMetadata(jpeg);
-    expect(meta.gps?.latitude).toBeCloseTo(44.4268, 4);
-    expect(meta.gps?.longitude).toBeCloseTo(-26.1025, 4);
+    expect(meta.gps).toBeNull();
     expect(meta.captureTime).toEqual({
       kind: "exact",
       instant: new Date("2027-07-11T18:15:30Z"),
@@ -73,12 +72,11 @@ describe("metadata extraction (PHOTO-04)", () => {
     expect(meta.issues).toEqual([]);
   });
 
-  it("reads coordinates that are prone to floating-point rounding", async () => {
+  it("ignores GPS-only metadata", async () => {
     const meta = await svc.extractMetadata(
       await syntheticJpeg({ exif: { gps: { latitude: 47.15, longitude: 27.58 } } }),
     );
-    expect(meta.gps?.latitude).toBeCloseTo(47.15, 5);
-    expect(meta.gps?.longitude).toBeCloseTo(27.58, 5);
+    expect(meta.gps).toBeNull();
   });
 
   it("returns local wall-clock time when EXIF has no offset", async () => {
@@ -86,10 +84,10 @@ describe("metadata extraction (PHOTO-04)", () => {
       await syntheticJpeg({ exif: { dateTimeOriginal: "2027:07:11 21:15:30" } }),
     );
     expect(meta.captureTime).toEqual({ kind: "local", localDateTime: "2027-07-11T21:15:30" });
-    expect(meta.issues).toContain("MISSING_GPS");
+    expect(meta.issues).not.toContain("MISSING_GPS");
   });
 
-  it("flags missing EXIF, invalid timestamps and invalid GPS", async () => {
+  it("flags missing EXIF, invalid timestamps and ignores invalid GPS", async () => {
     const none = await svc.extractMetadata(await syntheticJpeg());
     expect(none.captureTime).toEqual({ kind: "missing" });
     expect(none.gps).toBeNull();
@@ -99,7 +97,7 @@ describe("metadata extraction (PHOTO-04)", () => {
       }),
     );
     expect(bad.captureTime.kind).toBe("invalid");
-    expect(bad.issues).toEqual(expect.arrayContaining(["INVALID_TIMESTAMP", "INVALID_GPS"]));
+    expect(bad.issues).toEqual(expect.arrayContaining(["INVALID_TIMESTAMP"]));
   });
 
   it("reports displayed dimensions for rotated images", async () => {

@@ -1,6 +1,4 @@
 import type { ImageValidationResult } from "@/shared/contracts/image-validation";
-import type { CaptureTime, GpsCoordinates } from "@/shared/contracts/metadata";
-import { parseLocalDateTime, resolveLocalTime } from "@/shared/time/zoned";
 import { VISUAL_TYPES, type ChallengeRule } from "./rules";
 
 /**
@@ -21,77 +19,11 @@ export interface RuleEvaluation {
   reasonCode?: string;
 }
 
-export type GpsPolicy = "REQUIRED" | "MANUAL_REVIEW_IF_MISSING" | "NOT_REQUIRED";
-
 export interface EvaluationInput {
   rules: ChallengeRule[];
-  gpsPolicy: GpsPolicy;
-  gps: GpsCoordinates | null;
-  captureTime: CaptureTime;
-  timezone: string;
-  challengeWindow: { startsAt: Date; endsAt: Date };
-  /** Submission arrival time: capture after it is impossible. */
-  submittedAt: Date;
-  /** zoneId → inside? (null = could not be checked). */
-  zoneHits: Map<string, boolean | null>;
+  checkedAt: Date | null;
+  matchedZoneIds: string[];
   ai: ImageValidationResult | { error: "unavailable" } | null;
-}
-
-function captureInstants(t: CaptureTime, timezone: string): Date[] | null {
-  if (t.kind === "exact") return [t.instant];
-  if (t.kind === "local") {
-    const local = parseLocalDateTime(t.localDateTime);
-    return local ? resolveLocalTime(local, timezone) : null;
-  }
-  return null;
-}
-
-function zoneRule(r: Extract<ChallengeRule, { type: "required_zone" }>, i: EvaluationInput): RuleEvaluation {
-  const out = { ruleId: r.id, ruleType: r.type, category: "GEO_TEMPORAL" as const, required: r.required };
-  if (!i.gps) {
-    if (i.gpsPolicy === "NOT_REQUIRED") return { ...out, result: "SKIPPED", reasonCode: "GPS_NOT_REQUIRED" };
-    return {
-      ...out,
-      result: i.gpsPolicy === "REQUIRED" ? "FAIL" : "UNCERTAIN",
-      reasonCode: "MISSING_GPS",
-    };
-  }
-  const hits = r.zoneIds.map((z) => i.zoneHits.get(z) ?? null);
-  if (hits.some((h) => h === true)) return { ...out, result: "PASS", reasonCode: "INSIDE_ZONE" };
-  if (hits.some((h) => h === null))
-    return { ...out, result: "UNCERTAIN", reasonCode: "ZONE_CHECK_UNAVAILABLE" };
-  return { ...out, result: "FAIL", reasonCode: "OUTSIDE_ZONE" };
-}
-
-function timeRule(
-  r: Extract<ChallengeRule, { type: "capture_time_window" }>,
-  i: EvaluationInput,
-): RuleEvaluation {
-  const out = { ruleId: r.id, ruleType: r.type, category: "GEO_TEMPORAL" as const, required: r.required };
-  const instants = captureInstants(i.captureTime, i.timezone);
-  if (instants === null) {
-    return {
-      ...out,
-      result: "UNCERTAIN",
-      reasonCode: i.captureTime.kind === "invalid" ? "INVALID_TIMESTAMP" : "MISSING_TIMESTAMP",
-    };
-  }
-  if (instants.length === 0) return { ...out, result: "UNCERTAIN", reasonCode: "AMBIGUOUS_TIMESTAMP" };
-  const tol = r.toleranceMinutes * 60_000;
-  const from = (r.from ? Date.parse(r.from) : i.challengeWindow.startsAt.getTime()) - tol;
-  const to = (r.to ? Date.parse(r.to) : i.challengeWindow.endsAt.getTime()) + tol;
-  const notAfter = i.submittedAt.getTime() + 10 * 60_000;
-  const verdicts = instants.map((d) => {
-    const t = d.getTime();
-    if (t > notAfter) return "FUTURE";
-    return t >= from && t <= to ? "IN" : "OUT";
-  });
-  if (verdicts.every((v) => v === "IN")) return { ...out, result: "PASS", reasonCode: "IN_TIME_WINDOW" };
-  if (verdicts.every((v) => v === "FUTURE"))
-    return { ...out, result: "FAIL", reasonCode: "FUTURE_TIMESTAMP" };
-  if (verdicts.every((v) => v === "OUT"))
-    return { ...out, result: "FAIL", reasonCode: "OUTSIDE_TIME_WINDOW" };
-  return { ...out, result: "UNCERTAIN", reasonCode: "AMBIGUOUS_TIMESTAMP" };
 }
 
 function visualRule(r: ChallengeRule, i: EvaluationInput): RuleEvaluation {
@@ -113,9 +45,40 @@ function visualRule(r: ChallengeRule, i: EvaluationInput): RuleEvaluation {
 
 /** Geo/temporal rules only (run before AI to skip paid calls on hard failures). */
 export function evaluateDeterministic(i: EvaluationInput): RuleEvaluation[] {
-  return i.rules.flatMap((r) => {
-    if (r.type === "required_zone") return [zoneRule(r, i)];
-    if (r.type === "capture_time_window") return [timeRule(r, i)];
+  if (!i.checkedAt)
+    return [
+      {
+        ruleId: "_presence",
+        ruleType: "required_zone",
+        category: "GEO_TEMPORAL",
+        required: true,
+        result: "FAIL",
+        reasonCode: "LOCATION_UNVERIFIED",
+      },
+    ];
+  const checkedAt = i.checkedAt.getTime();
+  return i.rules.flatMap<RuleEvaluation>((r) => {
+    const base = { ruleId: r.id, ruleType: r.type, required: r.required, category: "GEO_TEMPORAL" as const };
+    if (r.type === "required_zone") {
+      const inside = r.zoneIds.some((id) => i.matchedZoneIds.includes(id));
+      return [
+        { ...base, result: inside ? "PASS" : "FAIL", reasonCode: inside ? "INSIDE_ZONE" : "OUTSIDE_ZONE" },
+      ];
+    }
+    // Historical interval rules apply to the server's admission time.
+    if (r.type === "capture_time_window") {
+      const tolerance = r.toleranceMinutes * 60000;
+      const inside =
+        (!r.from || checkedAt >= Date.parse(r.from) - tolerance) &&
+        (!r.to || checkedAt <= Date.parse(r.to) + tolerance);
+      return [
+        {
+          ...base,
+          result: inside ? "PASS" : "FAIL",
+          reasonCode: inside ? "IN_TIME_WINDOW" : "OUTSIDE_TIME_WINDOW",
+        },
+      ];
+    }
     return [];
   });
 }

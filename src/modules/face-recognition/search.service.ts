@@ -11,7 +11,7 @@ import { sha256Hex } from "@/shared/security/tokens";
 import { derivativeRef } from "@/modules/photos/processing.service";
 import { embeddings, faceModel } from "./provider";
 
-export const FACE_DISCOVERY_CONTRACT_VERSION = "1.1.0";
+export const FACE_DISCOVERY_CONTRACT_VERSION = "1.2.0";
 
 type Session = Database["public"]["Tables"]["face_search_sessions"]["Row"];
 const maxBytes = 10 * 1024 * 1024;
@@ -160,6 +160,43 @@ export async function getSearch(festivalId: string, id: string, principal: Princ
   return { ...present(s), pendingPhotos: pending.count ?? 0 };
 }
 
+function visibleMatches(festivalId: string, id: string, principal: Principal) {
+  return serviceDb()
+    .from("face_search_results")
+    .select("photo_id, created_at, photos!inner(id,face_search_download)")
+    .eq("search_id", id)
+    .eq("festival_id", festivalId)
+    .eq("photos.face_search_eligible", true)
+    .eq("photos.moderation_status", "APPROVED")
+    .is("photos.deleted_at", null)
+    .contains("photos.face_search_audience", [
+      principal.kind === "user" ? `user:${principal.userId}` : `guest:${owner(principal).id}`,
+    ]);
+}
+
+export async function downloadMatch(festivalId: string, id: string, photoId: string, principal: Principal) {
+  requireFaceSearch();
+  async function authorize() {
+    const session = await loadOwned(festivalId, id, principal);
+    await active(session);
+    if (session.status !== "COMPLETED") throw errors.notFound("Photo");
+    const match = must(
+      await visibleMatches(festivalId, id, principal).eq("photo_id", photoId).maybeSingle(),
+      "Photo",
+    );
+    if (!match.photos.face_search_download) throw errors.notFound("Photo");
+  }
+  await authorize();
+  const link = await storage().createTemporaryAccessUrl(
+    derivativeRef(festivalId, photoId, "DISPLAY"),
+    Math.min(60, getEnv().DOWNLOAD_URL_TTL_SECONDS),
+  );
+  await authorize();
+  const url = new URL(link.url);
+  url.searchParams.set("download", photoId + ".jpg");
+  return { photoId, url: url.toString(), expiresAt: link.expiresAt.toISOString() };
+}
+
 export async function searchResults(
   festivalId: string,
   id: string,
@@ -171,17 +208,7 @@ export async function searchResults(
   await active(s);
   if (s.status !== "COMPLETED") return { items: [], nextCursor: null };
   const cursor = decodeCursor(value);
-  const query = serviceDb()
-    .from("face_search_results")
-    .select("photo_id, created_at, photos!inner(id)")
-    .eq("search_id", id)
-    .eq("festival_id", festivalId)
-    .eq("photos.face_search_eligible", true)
-    .eq("photos.moderation_status", "APPROVED")
-    .is("photos.deleted_at", null)
-    .contains("photos.face_search_audience", [
-      principal.kind === "user" ? `user:${principal.userId}` : `guest:${owner(principal).id}`,
-    ])
+  const query = visibleMatches(festivalId, id, principal)
     .order("created_at", { ascending: false })
     .order("photo_id", { ascending: false })
     .limit(limit + 1);
@@ -196,7 +223,11 @@ export async function searchResults(
   return toPage(
     rows,
     limit,
-    (row) => ({ photoId: row.photo_id, previewUrl: byPhoto.get(row.photo_id) ?? null }),
+    (row) => ({
+      photoId: row.photo_id,
+      canDownload: row.photos.face_search_download,
+      previewUrl: byPhoto.get(row.photo_id) ?? null,
+    }),
     (row) => ({ t: new Date(row.created_at).toISOString(), id: row.photo_id }),
   );
 }

@@ -44,8 +44,6 @@ const envSchema = z
     PHOTO_TERMS_VERSION: z.string().min(1).max(32).default("2026-12"),
     CHALLENGE_TERMS_VERSION: z.string().min(1).max(32).default("2026-12"),
 
-    PHOTO_MISSING_GPS_POLICY: z.enum(["manual_review", "reject"]).default("manual_review"),
-    PHOTO_TIME_TOLERANCE_MINUTES: z.coerce.number().int().min(0).max(1440).default(60),
     ARTIST_MATCH_TOLERANCE_MINUTES: z.coerce.number().int().min(0).max(240).default(15),
 
     IMAGE_VALIDATION_PROVIDER: z.enum(["mock", "openai"]).default("mock"),
@@ -62,7 +60,6 @@ const envSchema = z
     AI_MAX_IMAGE_EDGE_PX: z.coerce.number().int().min(256).max(2048).default(1024),
 
     FEATURE_FACE_SEARCH_ENABLED: booleanFlag,
-    FESTIVAL_PHOTO_VISION_ENABLED: booleanFlag.optional().transform((v) => v ?? true),
     FACE_PYTHON: z.string().min(1).default("python3"),
     FACE_YUNET_MODEL: z.string().min(1).optional(),
     FACE_SFACE_MODEL: z.string().min(1).optional(),

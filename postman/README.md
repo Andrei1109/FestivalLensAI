@@ -65,7 +65,7 @@ pnpm postman:run --brand Fruvivo # brand name the AI looks for; must match the l
 | Step                                          | Expected result                                                                                                                            |
 | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | Photo 1 (at the stage, with the current time) | `APPROVED` with the mock provider. With real AI it is `APPROVED`, `MANUAL_REVIEW` or `REJECTED`, depending on the image (see the console). |
-| Photo 2 (outside the festival)                | `REJECTED` / `MANUAL_REVIEW`                                                                                                               |
+| Photo 2 (outside the festival)                | GPS ignored, subject to normal safety and duplicate checks                                                                                 |
 | Challenge submission (at the booth)           | Approved, which allocates a reward that is then redeemed. If it goes to `MANUAL_REVIEW`, the organizer approves it in the next request.    |
-| Fan 2 submission (outside the zone)           | `REJECTED` with `OUTSIDE_ZONE`, without any AI call                                                                                        |
+| Fan 2 submission (outside the zone)           | HTTP 422 with `OUTSIDE_ZONE` before upload or AI                                                                                           |
 | CSV export                                    | `READY` with a signed `downloadUrl` (valid for 5 minutes)                                                                                  |

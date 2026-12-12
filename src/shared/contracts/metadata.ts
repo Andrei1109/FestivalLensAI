@@ -5,7 +5,7 @@
  * EXIF data is untrusted and may be missing or forged. Results are signals, not proof.
  * Device serial numbers and other device identifiers are never extracted.
  */
-export const METADATA_CONTRACT_VERSION = "1.0.0";
+export const METADATA_CONTRACT_VERSION = "2.0.0";
 
 export type DetectedImageFormat = "jpeg" | "png" | "webp" | "heic";
 
@@ -17,7 +17,7 @@ export interface GpsCoordinates {
 
 export type CaptureTime =
   /** EXIF had an explicit offset: the instant is exact. */
-  | { kind: "exact"; instant: Date; source: "exif_offset" | "gps_timestamp" }
+  | { kind: "exact"; instant: Date; source: "exif_offset" }
   /** Local wall-clock time without offset: must be interpreted in the festival timezone. */
   | { kind: "local"; localDateTime: string }
   | { kind: "missing" }
@@ -26,8 +26,6 @@ export type CaptureTime =
 export type MetadataIssueCode =
   | "NO_EXIF"
   | "CORRUPTED_EXIF"
-  | "MISSING_GPS"
-  | "INVALID_GPS"
   | "MISSING_TIMESTAMP"
   | "INVALID_TIMESTAMP"
   | "LIKELY_SCREENSHOT"
@@ -39,7 +37,8 @@ export interface ImageMetadata {
   height: number;
   /** EXIF orientation 1..8, or null when absent. */
   orientation: number | null;
-  gps: GpsCoordinates | null;
+  /** Retained for compatibility. GPS is never extracted. */
+  gps: null;
   captureTime: CaptureTime;
   issues: MetadataIssueCode[];
 }

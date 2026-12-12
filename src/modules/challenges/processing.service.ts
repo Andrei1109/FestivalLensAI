@@ -1,12 +1,11 @@
 import { createHash } from "node:crypto";
 import sharp from "sharp";
 import type { Logger } from "pino";
-import { geo, imageValidation, metadata, storage } from "@/infrastructure/services";
+import { imageValidation, metadata, storage } from "@/infrastructure/services";
 import { serviceDb } from "@/infrastructure/supabase/clients";
 import { getEnv } from "@/shared/config/env";
 import { ImageValidationProviderError, type VisualRule } from "@/shared/contracts/image-validation";
 import { RetryableJobError } from "@/shared/contracts/jobs";
-import type { CaptureTime, GpsCoordinates } from "@/shared/contracts/metadata";
 import type { StorageObjectRef } from "@/shared/contracts/storage";
 import { mapDbError, must } from "@/shared/database/errors";
 import { allocateForSubmission } from "@/modules/rewards/rewards.service";
@@ -17,9 +16,8 @@ import {
   evaluateDeterministic,
   hasRequiredFailure,
   type EvaluationInput,
-  type GpsPolicy,
 } from "./domain/evaluate";
-import { rulesSchema, toVisualRule, VISUAL_TYPES, type ChallengeRule } from "./domain/rules";
+import { readStoredRules, toVisualRule, VISUAL_TYPES, type ChallengeRule } from "./domain/rules";
 import { submissionRef } from "./submissions.service";
 
 /** SUB-05..08 — processing of one challenge submission (job `challenge.process_submission`). */
@@ -50,7 +48,7 @@ export async function processSubmission(submissionId: string, ctx: SubmissionPro
     await db
       .from("challenge_submissions")
       .select(
-        "id, festival_id, brand_id, challenge_id, challenge_version_id, processing_status, validation_status, moderation_status, reward_status, submitted_at, created_at",
+        "id, festival_id, brand_id, challenge_id, challenge_version_id, processing_status, validation_status, moderation_status, reward_status, location_checked_at, matched_zone_ids",
       )
       .eq("id", submissionId)
       .maybeSingle(),
@@ -74,30 +72,20 @@ export async function processSubmission(submissionId: string, ctx: SubmissionPro
   const stage = (name: string) =>
     db.from("challenge_submissions").update({ processing_stage: name }).eq("id", s.id);
 
-  const [challenge, version, festival] = await Promise.all([
-    db.from("challenges").select("starts_at, ends_at, gps_policy").eq("id", s.challenge_id).single(),
-    db.from("challenge_versions").select("rules").eq("id", s.challenge_version_id).single(),
-    db.from("festivals").select("timezone").eq("id", s.festival_id).single(),
-  ]);
-  if (challenge.error || version.error || festival.error) {
-    throw mapDbError(challenge.error ?? version.error ?? festival.error ?? {}, "Challenge");
-  }
+  const version = await db
+    .from("challenge_versions")
+    .select("rules")
+    .eq("id", s.challenge_version_id)
+    .single();
+  if (version.error) throw mapDbError(version.error, "Challenge");
   // Rules were validated on write; parse again so processing never trusts stored JSON blindly.
-  const parsedRules = rulesSchema.safeParse(version.data.rules);
+  const parsedRules = readStoredRules(version.data.rules);
   const rules: ChallengeRule[] = parsedRules.success ? parsedRules.data : [];
 
   const automatic = rules.some((rule) => rule.type === "product_held");
   const preFailures: string[] = [];
   const riskFlags: string[] = [];
-  const update: {
-    content_hash?: string;
-    captured_at?: string | null;
-    capture_time_kind?: string;
-    gps?: string | null;
-  } = {};
-  let gps: GpsCoordinates | null = null;
-  let captureTime: CaptureTime = { kind: "missing" };
-
+  const update: { content_hash?: string } = {};
   if (!parsedRules.success) preFailures.push("CHALLENGE_RULES_INVALID");
 
   // ---- 1. file
@@ -123,19 +111,7 @@ export async function processSubmission(submissionId: string, ctx: SubmissionPro
       delete update.content_hash;
     }
 
-    // ---- 3. metadata from the original
-    await stage("metadata");
-    const meta = await metadata().extractMetadata(bytes);
-    gps = meta.gps;
-    captureTime = meta.captureTime;
-    update.capture_time_kind = meta.captureTime.kind;
-    update.gps = gps ? `SRID=4326;POINT(${String(gps.longitude)} ${String(gps.latitude)})` : null;
-    if (meta.captureTime.kind === "exact") update.captured_at = meta.captureTime.instant.toISOString();
-    for (const issue of meta.issues) {
-      if (issue === "LIKELY_SCREENSHOT" || issue === "LIKELY_MESSAGING_EXPORT") riskFlags.push(issue);
-    }
-
-    // ---- 4. derivatives (no EXIF/GPS): preview for AI + sponsor, thumbnail for galleries
+    // ---- 3. derivatives (no EXIF/GPS): preview for AI + sponsor, thumbnail for galleries
     await stage("derivatives");
     const [preview, thumb] = await Promise.all([
       render(bytes, env.AI_MAX_IMAGE_EDGE_PX, env.IMAGE_MAX_PIXELS),
@@ -145,40 +121,16 @@ export async function processSubmission(submissionId: string, ctx: SubmissionPro
     await storage().writeObject(submissionRef(s, "thumbnail"), thumb, "image/webp");
   }
 
-  // ---- 5. geo / time rules
+  // ---- 4. Presence evidence from the server at entry time
   await stage("rules");
-  const zoneHits = new Map<string, boolean | null>();
-  if (gps) {
-    const zoneIds = [...new Set(rules.flatMap((r) => (r.type === "required_zone" ? r.zoneIds : [])))];
-    for (const zoneId of zoneIds) {
-      try {
-        const res = await geo().checkPointInZone({
-          zoneId,
-          latitude: gps.latitude,
-          longitude: gps.longitude,
-        });
-        zoneHits.set(zoneId, res.status === "unknown" ? null : res.status === "inside");
-      } catch {
-        zoneHits.set(zoneId, null);
-      }
-    }
-  }
   const input: EvaluationInput = {
     rules,
-    gpsPolicy: automatic ? "REQUIRED" : (challenge.data.gps_policy as GpsPolicy),
-    gps,
-    captureTime,
-    timezone: festival.data.timezone,
-    challengeWindow: {
-      startsAt: new Date(challenge.data.starts_at),
-      endsAt: new Date(challenge.data.ends_at),
-    },
-    submittedAt: new Date(s.submitted_at ?? s.created_at),
-    zoneHits,
+    checkedAt: s.location_checked_at ? new Date(s.location_checked_at) : null,
+    matchedZoneIds: s.matched_zone_ids,
     ai: null,
   };
 
-  // ---- 6. AI (only when nothing cheaper already rejects)
+  // ---- 5. AI (only when nothing cheaper already rejects)
   const deterministic = evaluateDeterministic(input);
   if (
     preFailures.length === 0 &&
@@ -222,7 +174,7 @@ export async function processSubmission(submissionId: string, ctx: SubmissionPro
     }
   }
 
-  // ---- 7. decision + persistence
+  // ---- 6. decision + persistence
   await stage("decision");
   const results = evaluateAll(input);
   let decision = decideSubmission(results, preFailures);

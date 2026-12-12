@@ -6,12 +6,10 @@ const held = { id: "held", type: "product_held", productName: "Fizzy" };
 const rules = [
   held,
   { id: "product", type: "required_product", productName: "Fizzy", referenceAssetIds: [id] },
-  { id: "zone", type: "required_zone", zoneIds: [id] },
-  { id: "time", type: "capture_time_window" },
 ];
 
 describe("automatic holding challenges", () => {
-  it("requires matching product evidence and both mandatory eligibility rules", () => {
+  it("requires matching product evidence without mandatory EXIF or a subzone", () => {
     expect(rulesSchema.safeParse(rules).success).toBe(true);
     for (let i = 1; i < rules.length; i++) {
       expect(rulesSchema.safeParse(rules.filter((_, n) => n !== i)).success).toBe(false);

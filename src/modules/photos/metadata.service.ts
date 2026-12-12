@@ -4,7 +4,6 @@ import type {
   CaptureTime,
   DetectedImageFormat,
   FileValidationResult,
-  GpsCoordinates,
   ImageMetadata,
   MetadataIssueCode,
   MetadataService,
@@ -37,52 +36,9 @@ const EXIF_FIELDS = [
   "CreateDate",
   "OffsetTimeOriginal",
   "OffsetTime",
-  "GPSLatitude",
-  "GPSLatitudeRef",
-  "GPSLongitude",
-  "GPSLongitudeRef",
-  "GPSDateStamp",
-  "GPSTimeStamp",
-  "Make",
-  "Model",
 ] as const;
 
 type RawExif = Partial<Record<(typeof EXIF_FIELDS)[number], unknown>>;
-
-function dmsToDecimal(value: unknown, ref: unknown, positive: string): number | null {
-  if (
-    !Array.isArray(value) ||
-    value.length !== 3 ||
-    !value.every((v) => typeof v === "number" && Number.isFinite(v))
-  ) {
-    return null;
-  }
-  const [d, m, s] = value as [number, number, number];
-  // Some encoders round 59.99" up to 60"; anything beyond is malformed.
-  if (d < 0 || m < 0 || m >= 60 || s < 0 || s > 60) return null;
-  const decimal = d + m / 60 + s / 3600;
-  return typeof ref === "string" && ref.toUpperCase() !== positive ? -decimal : decimal;
-}
-
-function extractGps(exif: RawExif, issues: MetadataIssueCode[]): GpsCoordinates | null {
-  if (exif.GPSLatitude === undefined && exif.GPSLongitude === undefined) {
-    issues.push("MISSING_GPS");
-    return null;
-  }
-  const latitude = dmsToDecimal(exif.GPSLatitude, exif.GPSLatitudeRef, "N");
-  const longitude = dmsToDecimal(exif.GPSLongitude, exif.GPSLongitudeRef, "E");
-  if (
-    latitude === null ||
-    longitude === null ||
-    Math.abs(latitude) > 90 ||
-    Math.abs(longitude) > 180 ||
-    (latitude === 0 && longitude === 0)
-  ) {
-    issues.push("INVALID_GPS");
-    return null;
-  }
-  return { latitude, longitude };
-}
 
 function extractCaptureTime(exif: RawExif, issues: MetadataIssueCode[]): CaptureTime {
   const raw = [exif.DateTimeOriginal, exif.CreateDate].find((v) => typeof v === "string");
@@ -102,31 +58,14 @@ function extractCaptureTime(exif: RawExif, issues: MetadataIssueCode[]): Capture
     const naive = Date.UTC(local.year, local.month - 1, local.day, local.hour, local.minute, local.second);
     if (offset !== null)
       return { kind: "exact", instant: new Date(naive - offset * 60_000), source: "exif_offset" };
-    const gps = gpsInstant(exif);
-    // A GPS UTC timestamp consistent with the local time (within 14 h) pins the instant.
-    if (gps && Math.abs(gps.getTime() - naive) <= 14 * 3600_000)
-      return { kind: "exact", instant: gps, source: "gps_timestamp" };
     const pad = (n: number, w = 2) => String(n).padStart(w, "0");
     return {
       kind: "local",
       localDateTime: `${pad(local.year, 4)}-${pad(local.month)}-${pad(local.day)}T${pad(local.hour)}:${pad(local.minute)}:${pad(local.second)}`,
     };
   }
-  const gps = gpsInstant(exif);
-  if (gps) return { kind: "exact", instant: gps, source: "gps_timestamp" };
   issues.push("MISSING_TIMESTAMP");
   return { kind: "missing" };
-}
-
-function gpsInstant(exif: RawExif): Date | null {
-  if (typeof exif.GPSDateStamp !== "string" || !Array.isArray(exif.GPSTimeStamp)) return null;
-  const [h, m, s] = exif.GPSTimeStamp as unknown[];
-  if (typeof h !== "number" || typeof m !== "number" || typeof s !== "number") return null;
-  const local = parseLocalDateTime(
-    `${exif.GPSDateStamp} ${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(Math.floor(s)).padStart(2, "0")}`,
-  );
-  if (!local) return null;
-  return new Date(Date.UTC(local.year, local.month - 1, local.day, local.hour, local.minute, local.second));
 }
 
 export class SharpExifMetadataService implements MetadataService {
@@ -162,6 +101,7 @@ export class SharpExifMetadataService implements MetadataService {
     try {
       const parsed = (await exifr.parse(Buffer.from(bytes), {
         pick: [...EXIF_FIELDS],
+        gps: false,
         reviveValues: false,
         translateValues: false,
         mergeOutput: true,
@@ -171,7 +111,6 @@ export class SharpExifMetadataService implements MetadataService {
     } catch {
       issues.push("CORRUPTED_EXIF");
     }
-    const gps = extractGps(exif, issues);
     const captureTime = extractCaptureTime(exif, issues);
     if (issues.includes("NO_EXIF") && format === "png") issues.push("LIKELY_SCREENSHOT");
     const orientation =
@@ -185,7 +124,7 @@ export class SharpExifMetadataService implements MetadataService {
       width: swap ? meta.height : meta.width,
       height: swap ? meta.width : meta.height,
       orientation,
-      gps,
+      gps: null,
       captureTime,
       issues,
     };

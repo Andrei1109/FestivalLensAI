@@ -24,9 +24,7 @@ const challengeFields = {
   maxWinners: z.number().int().positive().optional(),
   maxAttemptsPerUser: z.number().int().min(1).max(20).default(3),
   maxRewardsPerUser: z.number().int().min(1).max(10).default(1),
-  gpsPolicy: z
-    .enum(["REQUIRED", "MANUAL_REVIEW_IF_MISSING", "NOT_REQUIRED"])
-    .default("MANUAL_REVIEW_IF_MISSING"),
+  gpsPolicy: z.literal("REQUIRED").default("REQUIRED"),
   requiresAgeConfirmation: z.boolean().default(false),
 };
 
@@ -121,7 +119,7 @@ const toChallenge = (c: ChallengeRow) => ({
   maxWinners: c.max_winners,
   maxAttemptsPerUser: c.max_attempts_per_user,
   maxRewardsPerUser: c.max_rewards_per_user,
-  gpsPolicy: c.gps_policy,
+  gpsPolicy: "REQUIRED",
   requiresAgeConfirmation: c.requires_age_confirmation,
   publishedAt: c.published_at,
   createdAt: c.created_at,
@@ -475,7 +473,7 @@ export async function listPublicChallenges(festivalSlug: string, limit: number, 
       ? { title: c.reward_title, description: c.reward_description, available: c.reward_available }
       : null,
     requiresAgeConfirmation: c.requires_age_confirmation,
-    gpsPolicy: c.gps_policy,
+    gpsPolicy: "REQUIRED",
     ruleTypes: c.rule_types,
   }));
   const last = items.at(-1);

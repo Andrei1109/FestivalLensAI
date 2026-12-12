@@ -322,12 +322,12 @@ const folders: Folder[] = [
         ]),
       },
       {
-        name: "Poll photo 2 status (expect rejected: outside)",
+        name: "Poll photo 2 status (GPS ignored)",
         method: "GET",
         path: "/festivals/{{festivalId}}/photos/{{photo2Id}}/status",
         guest: true,
         test: poll('b.processingStatus === "COMPLETED" || b.processingStatus === "FAILED"', [
-          'pm.test("photo 2 rejected or in review", () => pm.expect(b.moderationStatus).to.be.oneOf(["REJECTED", "MANUAL_REVIEW"]));',
+          'pm.test("GPS does not reject", () => pm.expect(b.reasonCodes).not.to.include("OUTSIDE_FESTIVAL_ZONE"));',
         ]),
       },
       {
@@ -565,6 +565,12 @@ const folders: Folder[] = [
           sizeBytes: 5000000,
           termsAccepted: true,
           termsVersion: "{{termsVersion}}",
+          location: {
+            latitude: 44.422,
+            longitude: 26.102,
+            accuracyMeters: 8,
+            observedAt: "{{$isoTimestamp}}",
+          },
           sponsorPhotoAccessConsent: true,
         },
         test: [
@@ -658,31 +664,13 @@ const folders: Folder[] = [
           sizeBytes: 5000000,
           termsAccepted: true,
           termsVersion: "{{termsVersion}}",
+          location: { latitude: 43, longitude: 26, accuracyMeters: 8, observedAt: "{{$isoTimestamp}}" },
         },
         test: [
-          expectStatus(201),
+          expectStatus(422),
           json,
-          set("submission2Id", "b.submissionId"),
-          set("submission2Url", "b.upload.url"),
-          set("submission2Type", 'b.upload.headers["content-type"]'),
+          'pm.test("outside before upload", () => pm.expect(b.code).to.eql("OUTSIDE_ZONE"));',
         ],
-      },
-      putSigned("PUT outside photo", "submission2Url", "submission2Type", "outside-photo.jpg"),
-      {
-        name: "Fan 2: complete",
-        method: "POST",
-        path: "/submissions/{{submission2Id}}/complete",
-        auth: "fan2Token",
-        test: [expectStatus(202)],
-      },
-      {
-        name: "Fan 2: poll (expect REJECTED, OUTSIDE_ZONE)",
-        method: "GET",
-        path: "/submissions/{{submission2Id}}",
-        auth: "fan2Token",
-        test: poll('b.processingStatus === "COMPLETED" || b.processingStatus === "FAILED"', [
-          'pm.test("rejected outside the zone", () => { pm.expect(b.validationStatus).to.eql("REJECTED"); pm.expect(b.reasonCodes).to.include("OUTSIDE_ZONE"); });',
-        ]),
       },
       {
         name: "Brand: sponsor photos",

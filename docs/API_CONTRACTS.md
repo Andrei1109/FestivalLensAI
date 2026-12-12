@@ -37,7 +37,7 @@ Machine-readable spec: [openapi.yaml](openapi.yaml) (OpenAPI 3.1). An endpoint i
 
 Stable error codes: `VALIDATION_FAILED` (422), `BAD_REQUEST` (400), `UNAUTHENTICATED` (401), `FORBIDDEN` (403), `FEATURE_DISABLED` (403), `NOT_FOUND` (404), `CONFLICT` (409), `INVALID_STATE_TRANSITION` (409), `FESTIVAL_NOT_ACCEPTING_UPLOADS` (409), `GONE` (410), `PAYLOAD_TOO_LARGE` (413), `UNSUPPORTED_MEDIA_TYPE` (415), `RATE_LIMITED` (429, `Retry-After`), `DEPENDENCY_UNAVAILABLE` (503), `INTERNAL_ERROR` (500).
 
-Photo rejection reason codes (PHOTO-12) are returned in photo status resources, not as HTTP errors: `INVALID_FILE`, `FILE_TOO_LARGE`, `UNSUPPORTED_FORMAT`, `OUTSIDE_FESTIVAL_ZONE`, `OUTSIDE_FESTIVAL_TIME`, `MISSING_GPS`, `MISSING_TIMESTAMP`, `CONTENT_REJECTED`, `DUPLICATE_IMAGE`, `AI_PROVIDER_UNAVAILABLE`, `MANUAL_REVIEW_REQUIRED`.
+Photo rejection reason codes (PHOTO-12) are returned in photo status resources, not as HTTP errors: `INVALID_FILE`, `FILE_TOO_LARGE`, `UNSUPPORTED_FORMAT`, `CONTENT_REJECTED`, `DUPLICATE_IMAGE`, `AI_PROVIDER_UNAVAILABLE`, `MANUAL_REVIEW_REQUIRED`.
 
 ## Endpoint notes (implemented)
 
@@ -69,7 +69,7 @@ Photo rejection reason codes (PHOTO-12) are returned in photo status resources, 
   - Approved photos only. Organizers see all of them; artists see only photos matched to their performances. Other members get `403`.
   - Items carry short-lived `thumbnailUrl` / `previewUrl`.
   - Cursor pagination with `?limit=&cursor=`.
-- **Downloads** return `{url, expiresAt}`: a signed URL to the DISPLAY derivative (EXIF/GPS stripped), never the original. They are allowed for the uploader, organizers and matched artists.
+- **Downloads** return `{url, expiresAt}`: a signed URL to the DISPLAY derivative (EXIF/GPS stripped), never the original. They are allowed for the uploader, organizers and matched artists. Authorized face-search results use the dedicated endpoint below.
 - **Statistics:**
   - `stats/overview` returns aggregates only: photo counts by status, distinct uploaders, storage bytes, stages, artists, performances, matched photos, members by role.
   - `stats/photos?from=&to=&bucket=hour|day` returns upload buckets, reason-code counts and check outcomes. Hourly ranges are capped at 14 days and daily ranges at 93 days; larger ranges return `422`.
@@ -86,7 +86,7 @@ Photo rejection reason codes (PHOTO-12) are returned in photo status resources, 
   - `POST` returns a signed `PUT` upload; `/complete` checks the real file (magic bytes, size, pixel limit).
   - The result is `READY` or `REJECTED`. An asset used by an open challenge cannot be deleted (`409`).
 - **Challenges:**
-  - Rules use schema v1, documented in `docs/CHALLENGE_ENGINE.md`. Template constraints are enforced (`422`).
+  - Rules use schema v2, documented in `docs/CHALLENGE_ENGINE.md`. Template constraints are enforced (`422`).
   - Editing rules on a draft changes version 1 in place. After publication it creates a new, locked version that applies to future submissions only.
   - Lifecycle errors are `409 INVALID_STATE_TRANSITION` and `409 CHALLENGE_NOT_READY`.
 - **Submissions:**
@@ -95,6 +95,8 @@ Photo rejection reason codes (PHOTO-12) are returned in photo status resources, 
 
     | Code                               | Status |
     | ---------------------------------- | ------ |
+    | `LOCATION_INVALID`                 | 422    |
+    | `OUTSIDE_ZONE`                     | 422    |
     | `CHALLENGE_NOT_ACTIVE`             | 409    |
     | `PARTICIPATION_LIMIT_REACHED`      | 409    |
     | `REWARD_ALREADY_RECEIVED`          | 409    |
@@ -235,10 +237,18 @@ All paths are under `/api/v1/festivals/{festivalId}/face-searches`. A user or fe
 | GET    | `/{searchId}/results`  | Returns approved eligible photo IDs and short-lived preview URLs. Supports `limit` and `cursor`.                                         |
 | DELETE | `/{searchId}`          | Withdraws session consent, invalidates results and removes the selfie. Returns 204.                                                      |
 
-A challenge version with a required `product_held` rule also requires zone and capture-time rules and a matching required product with a reference asset. Its submissions decide automatically and cannot be overridden through organizer review.
+A challenge version with a required `product_held` rule requires a matching required product with a reference asset. Its submissions decide automatically and cannot be overridden through organizer review.
 
 ### Photo discovery access (pilot)
 
 `PUT /api/v1/organizer/festivals/{festivalId}/photos/{photoId}/discovery` requires organizer access. Body has `eligible` (boolean), `rightsConfirmed` (literal true) and `audience` (up to 100 strings `user:<uuid>` or `guest:<uuid>`). The organizer confirms the collection's rights and explicitly authorizes viewers. Replacing the list revokes future result URLs for removed viewers. Existing signed links expire at their original TTL. An uploaded portrait alone does not grant access. Eligible photos must be approved and completely processed. Results are a snapshot; create a new search after later uploads finish indexing.
 
 Face-search status includes `pendingPhotos`, the number of eligible approved photos awaiting indexing or in failure. Results remain a snapshot. Changing the face model schedules reindexing; new searches compare only the current provider/model. Physical cleanup survives account/session deletion through a private durable queue.
+
+## Festival collection and discovery v1.2.0
+
+Metadata v2.0.0 ignores GPS even in tagged originals. Gallery admission uses file, duplicate and safety checks. Optional capture time supports artist matching only. Organizer discovery PUT accepts allowDownload (default false). Results include canDownload. POST `/festivals/{festivalId}/face-searches/{searchId}/results/{photoId}/download` requires the active search owner, current audience and download grant. Returns photoId, url and expiresAt for DISPLAY only, or 404. Withdrawal blocks new links. Existing signed links expire at their original TTL.
+
+## Device presence v1.1.0
+
+Challenge creation requires location {latitude, longitude, accuracyMeters, observedAt (ISO UTC)}. Accept readings within 60 seconds, at most 10 seconds ahead and accuracy above zero up to 50 metres. The event boundary includes its edge. Required challenge subzones further restrict entry. Reject before reserving an attempt. Never persist raw readings. A successful reading indicates device presence at submission only.

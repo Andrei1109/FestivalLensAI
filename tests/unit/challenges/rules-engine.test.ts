@@ -16,19 +16,11 @@ const rules = rulesSchema.parse([
   { id: "logo", type: "required_logo", brandName: "Fizzy" },
   { id: "extra", type: "visual_context", description: "a stage", required: false },
 ]);
-const start = new Date("2026-07-01T10:00:00Z");
-const end = new Date("2026-07-01T22:00:00Z");
-
 function input(over: Partial<EvaluationInput> = {}): EvaluationInput {
   return {
     rules,
-    gpsPolicy: "REQUIRED",
-    gps: { latitude: 44.4, longitude: 26.1 },
-    captureTime: { kind: "exact", instant: new Date("2026-07-01T12:00:00Z"), source: "exif_offset" },
-    timezone: "Europe/Bucharest",
-    challengeWindow: { startsAt: start, endsAt: end },
-    submittedAt: new Date("2026-07-01T12:05:00Z"),
-    zoneHits: new Map([[ZONE, true]]),
+    checkedAt: new Date("2026-07-01T12:05:00Z"),
+    matchedZoneIds: [ZONE],
     ai: {
       decision: "approved",
       reasons: [],
@@ -47,10 +39,11 @@ describe("rule schema", () => {
   it("rejects duplicate ids, unknown types and bad windows", () => {
     expect(
       rulesSchema.safeParse([
-        { id: "a", type: "festival_context" },
-        { id: "a", type: "festival_context" },
+        { id: "a", type: "required_product", productName: "Fizzy" },
+        { id: "a", type: "required_product", productName: "Fizzy" },
       ]).success,
     ).toBe(false);
+    expect(rulesSchema.safeParse([{ id: "scene", type: "festival_context" }, ...rules]).success).toBe(false);
     expect(rulesSchema.safeParse([{ id: "a", type: "teleport" }]).success).toBe(false);
     expect(
       rulesSchema.safeParse([
@@ -90,34 +83,19 @@ describe("submission evaluation", () => {
     expect(d).toEqual({ validationStatus: "APPROVED", moderationStatus: "PASSED", reasonCodes: [] });
   });
 
-  it("outside the zone or out of the window rejects", () => {
-    expect(
-      decideSubmission(evaluateAll(input({ zoneHits: new Map([[ZONE, false]]) }))).reasonCodes,
-    ).toContain("OUTSIDE_ZONE");
-    const early = input({
-      captureTime: { kind: "exact", instant: new Date("2026-07-01T05:00:00Z"), source: "exif_offset" },
-    });
-    expect(decideSubmission(evaluateAll(early)).reasonCodes).toContain("OUTSIDE_TIME_WINDOW");
-    const future = input({
-      captureTime: { kind: "exact", instant: new Date("2026-07-01T13:00:00Z"), source: "exif_offset" },
-    });
-    expect(decideSubmission(evaluateAll(future)).reasonCodes).toContain("FUTURE_TIMESTAMP");
-  });
-
-  it("missing GPS follows the challenge policy", () => {
-    const noGps = (gpsPolicy: EvaluationInput["gpsPolicy"]) =>
-      decideSubmission(evaluateAll(input({ gps: null, gpsPolicy, zoneHits: new Map() }))).validationStatus;
-    expect(noGps("REQUIRED")).toBe("REJECTED");
-    expect(noGps("MANUAL_REVIEW_IF_MISSING")).toBe("MANUAL_REVIEW");
-    expect(noGps("NOT_REQUIRED")).toBe("APPROVED");
-  });
-
-  it("local EXIF time is interpreted in the festival timezone", () => {
-    // 15:00 in Bucharest (UTC+3 in July) = 12:00Z, inside the window.
-    const local = input({ captureTime: { kind: "local", localDateTime: "2026-07-01T15:00:00" } });
-    expect(decideSubmission(evaluateAll(local)).validationStatus).toBe("APPROVED");
-    expect(decideSubmission(evaluateAll(input({ captureTime: { kind: "missing" } }))).validationStatus).toBe(
-      "MANUAL_REVIEW",
+  it("requires server presence and checks narrower zones and entry windows", () => {
+    expect(decideSubmission(evaluateAll(input({ checkedAt: null }))).reasonCodes).toContain(
+      "LOCATION_UNVERIFIED",
+    );
+    expect(decideSubmission(evaluateAll(input({ matchedZoneIds: [] }))).reasonCodes).toContain(
+      "OUTSIDE_ZONE",
+    );
+    const window = rulesSchema.parse([
+      ...rules.filter((r) => r.type !== "capture_time_window"),
+      { type: "capture_time_window", id: "interval", from: "2026-07-01T14:00:00Z" },
+    ]);
+    expect(decideSubmission(evaluateAll(input({ rules: window }))).reasonCodes).toContain(
+      "OUTSIDE_TIME_WINDOW",
     );
   });
 
