@@ -33,7 +33,7 @@ export function FanScreen({
 }
 
 /** Home (249:3311). */
-export function FanHome({ base, festivalId }: { base: string; festivalId?: string | undefined }) {
+export function FanHome({ base, festivalId }: { base: string; festivalId: string }) {
   return (
     <FanScreen base={base} active="home">
       <Intro />
@@ -111,7 +111,7 @@ export function FanHome({ base, festivalId }: { base: string; festivalId?: strin
             <img className="fan-tile-arrow" src="/ui/arrow-white-20.svg" alt="" width={20} height={20} />
           </Link>
         </div>
-        {festivalId && <RecentPhotos base={base} festivalId={festivalId} />}
+        <RecentPhotos base={base} festivalId={festivalId} />
       </section>
     </FanScreen>
   );

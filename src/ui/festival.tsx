@@ -186,12 +186,6 @@ function useFestival(slug: string) {
   });
 }
 
-// Render the poster immediately while the event details warm the shared query cache.
-export function FestivalHome({ slug }: { slug: string }) {
-  const query = useFestival(slug);
-  return <FanHome base={`/f/${slug}`} festivalId={query.data?.id} />;
-}
-
 export function FestivalScreen({
   slug,
   section,
@@ -210,7 +204,7 @@ export function FestivalScreen({
   )
     return (
       <FanOffline
-        base="/"
+        base={`/f/${encodeURIComponent(slug)}`}
         onRetry={() => {
           void query.refetch();
         }}
@@ -222,13 +216,13 @@ export function FestivalScreen({
     ) : (
       <FanError
         base="/"
-        back="/"
+        back="/auth/login"
         tape="NOT FOUND"
         title="This festival is not here"
         text="Check the link or scan the festival QR code again."
       >
-        <Link className="fan-button primary" href="/">
-          Back
+        <Link className="fan-button primary" href="/auth/login">
+          Team login
         </Link>
       </FanError>
     );

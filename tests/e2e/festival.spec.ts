@@ -21,7 +21,7 @@ async function token(api: APIRequestContext, email: string) {
 
 test("festival entry works at a mobile viewport", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/");
+  await page.goto("/f/festival-a");
   await page.getByRole("button", { name: "Skip introduction" }).click();
   await expect(page.locator(".fan-polaroid")).toHaveCount(3);
   await expect(page.getByLabel("Festival link or code")).toHaveCount(0);
@@ -37,14 +37,19 @@ test("festival entry works at a mobile viewport", async ({ page }) => {
 });
 
 test("organizer can sign in, reopen a workspace and sign out", async ({ page }) => {
-  await login(page, SEED.emails.organizerA);
+  await page.goto("/");
+  await expect(page).toHaveURL(/\/auth\/login$/);
+  await page.getByLabel("Email").fill(SEED.emails.organizerA);
+  await page.getByLabel("Password").fill(SEED_PASSWORD);
+  await page.getByRole("button", { name: "Log in" }).click();
+  await expect(page).toHaveURL(/\/account$/);
   await page.getByRole("link", { name: "Organizer →" }).click();
   await expect(page.getByRole("heading", { name: "Festivals" })).toBeVisible();
   await page.reload();
   await expect(page.getByRole("heading", { name: "Festival A (seed)" })).toBeVisible();
   await page.goto("/account");
   await page.getByRole("button", { name: "Log out" }).click();
-  await expect(page).toHaveURL(/\/$/);
+  await expect(page).toHaveURL(/\/auth\/login$/);
   await page.goto("/organizer");
   await expect(page.getByRole("main").getByRole("link", { name: "Log in" })).toBeVisible();
 });
@@ -161,8 +166,23 @@ test("guest upload, moderation and artist favorites use the real stack", async (
   await expect(page.getByRole("button", { name: /, selected \d$/ })).toHaveCount(3);
   await page.getByLabel("Artists may repost").check();
   await page.getByLabel("I may share these photos").check();
-  await page.getByRole("button", { name: "Upload 3 photos" }).click();
+  let transfers = 0;
+  let batches = 0;
+  page.on("request", (r) => {
+    if (r.method() === "POST" && r.url().endsWith("/photos/uploads")) batches++;
+  });
+  await page.route("**/storage/v1/**", async (route) => {
+    if (route.request().method() === "PUT" && ++transfers === 2) await route.abort();
+    else await route.continue();
+  });
+  const startUpload = page.getByRole("button", { name: "Upload 3 photos" });
+  await startUpload.click();
+  await expect(page.getByText(/Upload interrupted/)).toBeVisible();
+  await startUpload.click();
+
   await expect(page.getByText("are live now")).toBeVisible({ timeout: 35000 });
+  expect(transfers).toBe(4);
+  expect(batches).toBe(1);
   await expect(page.getByRole("heading", { name: "3 photos" })).toBeVisible();
   await page.goto(`/f/${slug}/photos`);
   await expect(page.getByRole("img", { name: "Festival photo", exact: true })).toHaveCount(3, {
@@ -399,12 +419,15 @@ test("brand owner publishes a challenge and redeems the earned reward", async ({
     });
     try {
       const fan = await fanContext.newPage();
-      await login(fan, SEED.emails.fan);
       await fan.goto(`/f/${slug}/challenges`);
       await fan.getByRole("link", { name: new RegExp(title) }).click({ timeout: 15_000 });
       await expect(fan.getByRole("heading", { name: title, exact: true })).toBeVisible();
       await fan.getByRole("button", { name: "Join challenge" }).click();
-      await expect(fan).toHaveURL(/\/snap$/);
+      await fan.getByRole("link", { name: "Log in with email" }).click();
+      await fan.getByLabel("Email").fill(SEED.emails.fan);
+      await fan.getByLabel("Password").fill(SEED_PASSWORD);
+      await fan.getByRole("button", { name: "Log in" }).click();
+      await expect(fan).toHaveURL(new RegExp("/f/" + slug + "/challenges/[^/]+/snap$"));
       const entry = async () => ({
         name: "entry.jpg",
         mimeType: "image/jpeg",

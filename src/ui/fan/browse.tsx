@@ -44,7 +44,7 @@ export function TitledScreen({
         tape={tape}
         texture={texture}
         left={left ?? <BackLink href={back} />}
-        right={right ?? <MenuLink base={base} />}
+        right={right ?? (base.startsWith("/f/") ? <MenuLink base={base} /> : null)}
       />
       <section className="fan-page">
         {title !== null && <h1 className="fan-title">{title}</h1>}

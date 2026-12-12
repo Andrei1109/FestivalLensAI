@@ -170,11 +170,11 @@ test("large picker selfie retries completion without another transfer or a false
     .toBuffer();
   let puts = 0,
     completes = 0;
-  let sent: Buffer | null = null;
+  const transfers: (Buffer | null)[] = [];
   page.on("request", (r) => {
     if (r.method() === "PUT") {
       puts++;
-      sent = r.postDataBuffer();
+      transfers.push(r.postDataBuffer());
     }
   });
   await page.route("**/face-searches/*/complete", async (route) => {
@@ -185,6 +185,7 @@ test("large picker selfie retries completion without another transfer or a false
   await page.getByLabel("Upload a selfie").setInputFiles({ name: "test.png", mimeType: "image/png", buffer });
   await expect(page.getByText("Upload paused")).toBeVisible();
   expect(puts).toBe(1);
+  const sent = transfers[0];
   if (!sent) throw new Error("Missing transfer");
   const metadata = await sharp(sent).metadata();
   expect(metadata.width).toBe(1600);

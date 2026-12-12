@@ -114,7 +114,11 @@ export function AuthForm({ mode, next }: { mode: Mode; next: string | null }) {
             Create account
           </Link>
         )}
-        {mode !== "recover" && <Link href="/auth/recover">Forgot password?</Link>}
+        {mode !== "recover" && (
+          <Link href={`/auth/recover${next ? `?next=${encodeURIComponent(next)}` : ""}`}>
+            Forgot password?
+          </Link>
+        )}
       </nav>
     </>
   );
@@ -227,7 +231,7 @@ function AccountContent() {
               onClick={() => {
                 void logout()
                   .finally(() => {
-                    router.replace("/");
+                    router.replace("/auth/login");
                   })
                   .catch(() => undefined);
               }}

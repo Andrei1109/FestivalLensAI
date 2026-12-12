@@ -55,7 +55,7 @@ export function FanUpload({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const urls = useRef<string[]>([]);
-  const pending = useRef<{ selection: string; key: string; done: Set<string> } | null>(null);
+  const pending = useRef<{ selection: string; key: string; done: Set<string>; batch?: Batch } | null>(null);
   const sending = useRef(false);
   const [progress, setProgress] = useState("");
   useEffect(
@@ -93,7 +93,7 @@ export function FanUpload({
     setError(null);
     try {
       const api = `/festivals/${festivalId}/photos/uploads`;
-      const batch = await participant.call<Batch>(
+      const batch = (attempt.batch ??= await participant.call<Batch>(
         api,
         mutation(
           "POST",
@@ -105,7 +105,7 @@ export function FanUpload({
           },
           attempt.key,
         ),
-      );
+      ));
       const delivered: Sent[] = [];
       let index = 0;
       let failed = false;
@@ -139,7 +139,7 @@ export function FanUpload({
       };
       // Keep upload order stable, with at most two concurrent transfers.
       await Promise.all([worker(), worker()]);
-      if (failed || delivered.length !== chosen.length)
+      if (delivered.filter(Boolean).length !== chosen.length)
         throw new Error("Upload interrupted. Tap upload to resume the remaining photos.");
       setProgress("Finishing upload…");
       await participant.call(`${api}/${batch.uploadId}/complete`, mutation("POST"));

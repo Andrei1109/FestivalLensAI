@@ -596,3 +596,24 @@
     sans-serif;
   pointer-events: none;
 }
+.fan .fan-found .fan-found-tile {
+  background: #f1eef1;
+}
+.fan-found .fan-found-tile > img:first-child {
+  transition: opacity 0.22s ease-out;
+}
+.fan .fan-found[aria-busy="true"] .fan-found-tile > img:first-child,
+.fan .fan-found .fan-found-tile > img:first-child:not(.loaded) {
+  opacity: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .fan-found[aria-busy="true"] .fan-found-tile {
+    background: linear-gradient(100deg, #f1eef1 35%, #fff 50%, #f1eef1 65%) 0 0/250% 100%;
+    animation: photo-placeholder 1.4s linear infinite;
+  }
+}
+@keyframes photo-placeholder {
+  to {
+    background-position: -170% 0;
+  }
+}

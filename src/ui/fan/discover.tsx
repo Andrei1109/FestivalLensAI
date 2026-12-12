@@ -271,11 +271,12 @@ function Selfie({
   const [scanning, setScanning] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const attempt = useRef<{ key: string; file: File; uploaded: boolean } | null>(null);
+  const attempt = useRef<{ key: string; file: File; uploaded: boolean; session?: Search } | null>(null);
   const lock = useRef(false);
   const [stage, setStage] = useState("");
   const [preview, setPreview] = useState<string | null>(null);
   const alive = useRef(true);
+  const mounted = () => alive.current;
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -306,18 +307,18 @@ function Selfie({
         setPreview(null);
         setStage("Preparing your photo…");
         const file = fromPicker ? await prepareSelfie(source) : source;
-        if (!alive.current) return;
+        if (!mounted()) return;
         setPreview(URL.createObjectURL(file));
         attempt.current = { key: crypto.randomUUID(), file, uploaded: false };
       }
       const current = attempt.current;
       if (!current) throw new Error("Select your selfie again.");
       setStage("Connecting securely…");
-      const result = await participant.call<Search>(
+      const result = (current.session ??= await participant.call<Search>(
         api,
         mutation("POST", { consentAccepted: true, consentVersion: version, frames: 1 }, current.key),
-      );
-      if (!alive.current) return;
+      ));
+      if (!mounted()) return;
       if (result.status === "AWAITING_SELFIE" && !current.uploaded) {
         const target = result.uploads?.[0] ?? result.upload;
         if (!target) throw new Error("Couldn’t start the upload. Try again.");
@@ -327,21 +328,24 @@ function Selfie({
         } catch (problem) {
           // A lost response can leave the file already present. The completion
           // endpoint verifies it in storage before queueing this same search.
-          if (!(problem instanceof ApiError && problem.status === 409)) throw problem;
+          if (!(problem instanceof ApiError && (problem.status === 409 || problem.status === 400)))
+            throw problem;
         }
         current.uploaded = true;
       }
-      if (!alive.current) return;
+      if (!mounted()) return;
       setStage("Starting your search…");
       if (result.status === "AWAITING_SELFIE" || result.status === "PROCESSING")
         await participant.call(api + "/" + result.searchId + "/complete", mutation("POST"));
-      if (!alive.current) return;
+      if (!mounted()) return;
       onFrame(current.file);
       search.remember(result.searchId);
       router.replace(base + "/find-photos");
     } catch (problem) {
-      if (!alive.current) return;
+      if (!mounted()) return;
       if (problem instanceof ApiError && problem.status === 404) attempt.current = null;
+      if (problem instanceof ApiError && problem.status === 409 && attempt.current)
+        attempt.current.uploaded = false;
       setError(isOffline(problem) ? "Connection lost. Try again when you have signal." : message(problem));
       setBusy(false);
       lock.current = false;
@@ -481,7 +485,7 @@ function Selfie({
               alt=""
             />
           ))}
-          {camera.ready && !busy && <span className="fan-scan-line" aria-hidden="true" />}
+          {camera.ready && <span className="fan-scan-line" aria-hidden="true" />}
           <PosterTape items={["ONE SELFIE, ALL YOUR PHOTOS"]} />
           <div className="fan-header-left">
             <BackLink href={`${base}/find-photos`} />
@@ -820,6 +824,8 @@ function Found({ base, search }: { base: string; search: SearchState }) {
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
   const [sharing, setSharing] = useState(false);
+  const [readyPhotos, setReadyPhotos] = useState<Set<string>>(() => new Set());
+  const [showPartial, setShowPartial] = useState(false);
   const { participant, api, job } = search;
   const results = useInfiniteQuery({
     queryKey: ["search-results", participant.principal, job],
@@ -832,6 +838,16 @@ function Found({ base, search }: { base: string; search: SearchState }) {
     refetchOnWindowFocus: false,
   });
   const rows = results.data?.pages.flatMap((page) => page.items).filter((row) => row.previewUrl) ?? [];
+  const waiting = rows.slice(0, 4).some((row) => !readyPhotos.has(row.photoId)) && !showPartial;
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = window.setTimeout(() => {
+      setShowPartial(true);
+    }, 3200);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [waiting]);
   if (!rows.length && (results.error || results.isPaused))
     return (
       <FanOffline
@@ -875,7 +891,7 @@ function Found({ base, search }: { base: string; search: SearchState }) {
         </button>
       </div>
       {rows.length > 0 && (
-        <div className="fan-masonry fan-found">
+        <div className="fan-masonry fan-found" aria-busy={waiting}>
           {columns.map((column, c) => (
             <div key={c}>
               {column.map((row, i) => {
@@ -887,7 +903,7 @@ function Found({ base, search }: { base: string; search: SearchState }) {
                     key={row.photoId}
                     className="fan-photo fan-found-tile"
                     style={{ height: tile.height }}
-                    disabled={!selecting}
+                    disabled={!selecting || !readyPhotos.has(row.photoId)}
                     aria-pressed={selecting ? order >= 0 : undefined}
                     onClick={() => {
                       setSelected((list) =>
@@ -900,6 +916,10 @@ function Found({ base, search }: { base: string; search: SearchState }) {
                     <img
                       src={row.previewUrl ?? ""}
                       alt="Festival photo of you"
+                      className={readyPhotos.has(row.photoId) ? "loaded" : ""}
+                      onLoad={() => {
+                        setReadyPhotos((old) => new Set(old).add(row.photoId));
+                      }}
                       loading={i < 2 ? "eager" : "lazy"}
                       decoding="async"
                       referrerPolicy="no-referrer"

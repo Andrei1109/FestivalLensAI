@@ -15,7 +15,7 @@ export function Frame({
   badge,
 }: {
   children: ReactNode;
-  variant?: "default" | "home" | "auth" | "work";
+  variant?: "default" | "auth" | "work";
   tape?: string;
   badge?: string;
 }) {
@@ -32,13 +32,11 @@ export function Frame({
         <Link
           className="console-badge"
           href={
-            variant === "auth"
-              ? "/"
-              : identity
-                ? "/account"
-                : variant === "work"
-                  ? `/auth/login?next=${encodeURIComponent(path)}`
-                  : "/auth/login"
+            identity
+              ? "/account"
+              : variant === "work"
+                ? `/auth/login?next=${encodeURIComponent(path)}`
+                : "/auth/login"
           }
         >
           {badge ?? (identity ? "My account" : "Log in")}
