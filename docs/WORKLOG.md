@@ -1266,3 +1266,9 @@ pgTAP `004` acoperă:
 - Vercel a raportat „Deployment has completed”. Am capturat pe site intro-ul la focus și la afișarea sloganului, Home și tranziția spre Privacy. Pe 45 de configurații ale paginilor publice, admin și organizator am măsurat 0 px depășire orizontală la nivel de document înainte și după hover. Verificarea suplimentară după încărcarea miniaturilor a confirmat prezența streamului și a controlului de moderare.
 - Build și typecheck au trecut. Playwright: 15 passed (40.6s), inclusiv intro, reducerea mișcării, accesul la cameră și eliberarea fluxului video. Vitest: 75 passed, 53 passed. pgTAP: Files=7, Tests=117, Result: PASS. ESLint a semnalat 5 erori în motion.tsx, iar format:check a semnalat tabelul de ecrane. Am corectat ambele și referința A4 din tabel.
 - Am ancorat radarul de avatarul căutării, am permis meniului de tabletă să continue pe rândul următor și am adăugat feedback pe durata încărcării pozelor. Am tratat indisponibilitatea sessionStorage pentru animații.
+
+### Rezultate finale pe 4533cf2
+
+- GitHub/Vercel: „Deployment has completed”. Login organizator confirmat pe domeniul public. Overview după încărcarea imaginilor la 1280, 768, 390 și 320 px a avut 0 px depășire orizontală înainte și după hover, 0 alerte în main.
+- Build de producție local reușit. lint, typecheck și format:check au ieșit cu codul 0. Vitest: 75 passed (75), 53 passed (53). pgTAP: Files=7, Tests=117, Result: PASS. Playwright: 15 passed (39.9s). CLI Supabase a semnalat separat o eroare de telemetrie după PASS. Testele de cameră folosesc fluxuri sintetice în Chromium.
+- Am recitit albumul Beach Please: 93 de poze, 43 aprobate (42 indexate), 35 respinse, 15 în așteptare. OpenCV a decodat ambele QR-uri locale către /f/beach-please și /f/beach-please/upload. Rezultatele nu certifică identitatea pixel cu pixel pe toate frame-urile. Diferențele funcționale sunt documentate în docs/ui-v2/FIGMA_SECTION1.md.

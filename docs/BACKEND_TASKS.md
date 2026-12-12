@@ -348,6 +348,6 @@ Verification for this update: 74 unit tests, 50 integration tests and 105 pgTAP 
 
 ## 2026-12-12 · Section 1 și festivalul de test
 
-- **REVIEW** · Integrarea consolelor cu API-urile existente, păstrarea camerei ADR-020 și a uploadului, înlocuirea interfeței vechi. Verificarea vizuală și funcțională urmează după primul push, conform cererii ownerului.
+- **REVIEW** · Integrarea consolelor cu API-urile existente, păstrarea camerei ADR-020 și a uploadului, înlocuirea interfeței vechi. Verificările automate au trecut. Diferențele vizuale și funcționale rămân documentate în docs/ui-v2/FIGMA_SECTION1.md.
 - **REVIEW** · Beach Please este singurul festival public din staging. Celelalte patru sunt arhivate, nu șterse fizic.
-- **REVIEW** · Prima rundă a trecut (75 unitare, 53 integrare, 117 pgTAP, 13 E2E). Urmează reverificarea animațiilor, moderării și stărilor goale.
+- **REVIEW** · Pe 4533cf2 au trecut build, lint, typecheck, format, 75 teste unitare, 53 de integrare, 117 pgTAP și 15 E2E. Validarea pe dispozitive fizice rămâne deschisă.
