@@ -1,0 +1,9 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "api/face.py": {
+      "maxDuration": 60,
+      "excludeFiles": "{node_modules,.next,src,tests,docs,postman,supabase,public,scripts,models,.venv-face}/**"
+    }
+  }
+}

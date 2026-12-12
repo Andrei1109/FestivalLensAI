@@ -15,7 +15,7 @@ export const submissionProcessJob = inngest.createFunction(
   {
     id: "challenge-process-submission",
     retries: RETRIES,
-    concurrency: [{ key: "event.data.submissionId", limit: 1 }, { limit: 10 }],
+    concurrency: [{ key: "event.data.submissionId", limit: 1 }, { limit: 5 }],
     cancelOn: [{ event: JOB_CANCEL_EVENT, if: "async.data.jobId == event.data.jobId" }],
     triggers: [{ event: "challenge.process_submission" }],
     onFailure: async ({ event }) => {

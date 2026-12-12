@@ -2,7 +2,7 @@
 
 ## Local execution record, 2026-12-12
 
-The changes are implemented locally. The original review below describes the starting point. See ADR-016 for the adopted policy and WORKLOG for the test history. Three migrations, the worker, API and web client need a coordinated rollout. Staging data is unchanged.
+The changes are implemented locally. The original review below describes the starting point. See ADR-018 for the adopted policy and WORKLOG for the test history. Three migrations, the worker, API and web client need a coordinated rollout. Staging data is unchanged.
 
 | Area                                | Chromium verification                                                                                                                                                                                                |
 | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

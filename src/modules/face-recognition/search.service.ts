@@ -16,12 +16,48 @@ export const FACE_DISCOVERY_CONTRACT_VERSION = "1.2.0";
 type Session = Database["public"]["Tables"]["face_search_sessions"]["Row"];
 const maxBytes = 10 * 1024 * 1024;
 const mimeTypes = ["image/jpeg", "image/png", "image/webp"] as const;
-export const searchInput = z.object({ consentAccepted: z.literal(true), consentVersion: z.string().max(32) });
-const selfie = (festivalId: string, id: string) => ({
+export const MAX_SCAN_FRAMES = 5;
+/** Every live-scan frame must resemble frame 0, so one session cannot search for several people (ADR-017). */
+export const SCAN_CONSISTENCY_MIN = 0.4;
+export const searchInput = z.object({
+  consentAccepted: z.literal(true),
+  consentVersion: z.string().max(32),
+  frames: z.number().int().min(1).max(MAX_SCAN_FRAMES).default(1),
+});
+/** Frame 0 keeps the original single-selfie key; later live-scan frames are suffixed. */
+const selfie = (festivalId: string, id: string, frame = 0) => ({
   area: "selfies-temp" as const,
   festivalId,
-  key: `festivals/${festivalId}/searches/${id}/selfie`,
+  key: `festivals/${festivalId}/searches/${id}/selfie${frame === 0 ? "" : `-${String(frame)}`}`,
 });
+/** Every possible frame object, so deletion never depends on the stored frame count. */
+export const allSelfieFrames = (festivalId: string, id: string) =>
+  Array.from({ length: MAX_SCAN_FRAMES }, (_, frame) => selfie(festivalId, id, frame));
+const frameIndexes = (s: Pick<Session, "selfie_frames">) =>
+  Array.from({ length: s.selfie_frames }, (_, i) => i);
+
+export function cosine(a: readonly number[], b: readonly number[]) {
+  let dot = 0;
+  let na = 0;
+  let nb = 0;
+  a.forEach((x, i) => {
+    const y = b[i] ?? 0;
+    dot += x * y;
+    na += x * x;
+    nb += y * y;
+  });
+  return na && nb ? dot / Math.sqrt(na * nb) : 0;
+}
+
+/**
+ * True when every frame resembles frame 0. The synthetic mock provider derives unrelated vectors from
+ * different bytes, so the check only applies to real providers (mock is refused in production).
+ */
+export function scanConsistent(vectors: readonly (readonly number[])[], provider: string) {
+  const front = vectors[0];
+  if (!front || provider === "mock") return true;
+  return vectors.every((vector) => cosine(front, vector) >= SCAN_CONSISTENCY_MIN);
+}
 
 export function requireFaceSearch() {
   if (!getEnv().FEATURE_FACE_SEARCH_ENABLED) throw errors.notFound("Face search");
@@ -72,9 +108,10 @@ export async function createSearch(
   festivalId: string,
   principal: Principal,
   key: string,
-  input: z.infer<typeof searchInput>,
+  input: z.input<typeof searchInput>,
 ) {
   const env = getEnv();
+  const frames = input.frames ?? 1;
   if (input.consentVersion !== env.FACE_CONSENT_VERSION) throw errors.conflict("Consent version changed.");
   const caller = owner(principal);
   const hash = sha256Hex(JSON.stringify([festivalId, caller.column, caller.id, key]));
@@ -84,6 +121,8 @@ export async function createSearch(
     now + env.FACE_SEARCH_TTL_HOURS * 3_600_000,
     principal.kind === "guest" ? principal.expiresAt.getTime() : Infinity,
   );
+  const existing = await serviceDb().from("face_search_sessions").select("id").eq("id", id).maybeSingle();
+  if (existing.error) throw errors.dependencyUnavailable("Could not create face search.", existing.error);
   const { error } = await serviceDb().rpc("create_face_search", {
     p_id: id,
     p_festival: festivalId,
@@ -96,16 +135,43 @@ export async function createSearch(
     ).toISOString(),
   });
   if (error) throw errors.dependencyUnavailable("Could not create face search.", error);
-  const s = await loadOwned(festivalId, id, principal);
+  let s = await loadOwned(festivalId, id, principal);
   await active(s);
-  if (s.status !== "AWAITING_SELFIE") return { ...present(s), upload: null };
+  if (s.status !== "AWAITING_SELFIE") return { ...present(s), upload: null, uploads: [] };
   if (!s.selfie_expires_at || Date.parse(s.selfie_expires_at) <= now) throw errors.notFound("Face search");
-  const auth = await storage().createUploadAuthorization({
-    object: selfie(festivalId, id),
-    maxBytes,
-    allowedContentTypes: mimeTypes,
-  });
-  return { ...present(s), upload: { method: "PUT", url: auth.uploadUrl, expiresAt: s.selfie_expires_at } };
+  if (!existing.data && s.selfie_frames !== frames) {
+    // The frame count is fixed by the request that created the session. The selfie_frames = 1 guard
+    // keeps a concurrent first request from overwriting a count another one already set.
+    const updated = await serviceDb()
+      .from("face_search_sessions")
+      .update({ selfie_frames: frames })
+      .eq("id", id)
+      .eq("status", "AWAITING_SELFIE")
+      .eq("selfie_frames", 1)
+      .select("*")
+      .maybeSingle();
+    if (updated.error) throw errors.dependencyUnavailable("Could not configure face scan.", updated.error);
+    s = updated.data ?? (await loadOwned(festivalId, id, principal));
+  }
+  if (s.selfie_frames !== frames)
+    throw errors.conflict("Idempotency-Key was used with a different frame count.");
+  const expiresAt = s.selfie_expires_at;
+  const uploads = await Promise.all(
+    frameIndexes(s).map(async (frame) => {
+      const auth = await storage().createUploadAuthorization({
+        object: selfie(festivalId, id, frame),
+        maxBytes,
+        allowedContentTypes: mimeTypes,
+      });
+      return { frame, method: "PUT" as const, url: auth.uploadUrl, expiresAt };
+    }),
+  );
+  const first = uploads[0];
+  return {
+    ...present(s),
+    upload: first ? { method: first.method, url: first.url, expiresAt } : null,
+    uploads,
+  };
 }
 
 export async function completeSearch(
@@ -120,14 +186,18 @@ export async function completeSearch(
   if (!s.selfie_expires_at || Date.parse(s.selfie_expires_at) <= Date.now())
     throw errors.notFound("Face search");
   if (s.status === "AWAITING_SELFIE") {
-    const object = await storage().verifyUploadedObject(selfie(festivalId, id));
-    if (
-      !object ||
-      object.sizeBytes <= 0 ||
-      object.sizeBytes > maxBytes ||
-      !mimeTypes.some((type) => type === object.contentType)
-    )
-      throw errors.conflict("Upload a valid selfie first.");
+    for (const frame of frameIndexes(s)) {
+      const object = await storage().verifyUploadedObject(selfie(festivalId, id, frame));
+      if (
+        !object ||
+        object.sizeBytes <= 0 ||
+        object.sizeBytes > maxBytes ||
+        !mimeTypes.some((type) => type === object.contentType)
+      )
+        throw errors.conflict(
+          frame === 0 ? "Upload a valid selfie first." : "Upload every scan frame first.",
+        );
+    }
     const { error } = await serviceDb()
       .from("face_search_sessions")
       .update({ status: "PROCESSING" })
@@ -234,7 +304,7 @@ export async function searchResults(
 
 export async function removeSelfie(s: Pick<Session, "id" | "festival_id" | "selfie_deleted_at">) {
   if (s.selfie_deleted_at) return;
-  await storage().deleteObjects([selfie(s.festival_id, s.id)]);
+  await storage().deleteObjects(allSelfieFrames(s.festival_id, s.id));
   const { error } = await serviceDb()
     .from("face_search_sessions")
     .update({ selfie_deleted_at: new Date().toISOString() })
@@ -256,22 +326,35 @@ export async function runSearch(id: string) {
   if (s.status !== "PROCESSING") return;
   await active(s);
   if (!s.selfie_expires_at || Date.parse(s.selfie_expires_at) <= Date.now()) return;
-  const bytes = await storage().readObject(selfie(s.festival_id, id), { maxBytes });
-  const valid = await metadata().validateImageFile(bytes, { maxBytes, maxPixels: getEnv().IMAGE_MAX_PIXELS });
-  const found = valid.ok ? await embeddings(bytes) : null;
-  const vector = found?.count === 1 && found.vectors.length === 1 ? found.vectors[0] : undefined;
-  if (!vector) {
+  const vectors: number[][] = [];
+  let failure: "INVALID_SELFIE" | "INCONSISTENT_SCAN" | null = null;
+  for (const frame of frameIndexes(s)) {
+    const bytes = await storage().readObject(selfie(s.festival_id, id, frame), { maxBytes });
+    const valid = await metadata().validateImageFile(bytes, {
+      maxBytes,
+      maxPixels: getEnv().IMAGE_MAX_PIXELS,
+    });
+    const found = valid.ok ? await embeddings(bytes) : null;
+    const vector = found?.count === 1 && found.vectors.length === 1 ? found.vectors[0] : undefined;
+    if (!vector) {
+      failure = "INVALID_SELFIE";
+      break;
+    }
+    vectors.push(vector);
+  }
+  if (!failure && !scanConsistent(vectors, faceModel().provider)) failure = "INCONSISTENT_SCAN";
+  if (failure) {
     const { error } = await db
       .from("face_search_sessions")
-      .update({ status: "FAILED", failure_reason: "INVALID_SELFIE" })
+      .update({ status: "FAILED", failure_reason: failure })
       .eq("id", id)
       .eq("status", "PROCESSING");
     if (error) throw errors.dependencyUnavailable("Could not record face search failure.", error);
   } else {
     const model = faceModel();
-    const { error } = await db.rpc("complete_face_search", {
+    const { error } = await db.rpc("complete_face_search_scan", {
       p_id: id,
-      p_embedding: JSON.stringify(vector),
+      p_embeddings: vectors,
       p_provider: model.provider,
       p_model: model.version,
       p_threshold: getEnv().FACE_MATCH_THRESHOLD,

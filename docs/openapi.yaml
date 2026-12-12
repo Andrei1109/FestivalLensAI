@@ -99,16 +99,26 @@ paths:
               properties:
                 consentAccepted: { const: true }
                 consentVersion: { type: string, maxLength: 32 }
+                frames:
+                  type: integer
+                  minimum: 1
+                  maximum: 5
+                  default: 1
+                  description: >-
+                    Number of guided live-scan frames (frame 0 frontal, then head turned to both sides).
+                    Each frame must contain exactly one face of the same person. Default 1 (single selfie).
       responses:
         "201":
-          description: Success
+          description: >-
+            Session created. `upload` is the signed PUT for frame 0 (compatible with single-selfie clients);
+            `uploads` lists one signed PUT per frame as { frame, method, url, expiresAt }.
   /festivals/{festivalId}/face-searches/{searchId}/complete:
     parameters:
       - { in: path, name: festivalId, required: true, schema: { type: string, format: uuid } }
       - { in: path, name: searchId, required: true, schema: { type: string, format: uuid } }
     post:
       operationId: completeFaceSearch
-      summary: Queue selfie matching
+      summary: Queue selfie matching (verifies that every requested frame was uploaded)
       responses:
         "202":
           description: Success

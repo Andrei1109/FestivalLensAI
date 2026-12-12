@@ -1,0 +1,226 @@
+"use client";
+import { useEffect, useRef, useState } from "react";
+import type { FaceLandmarker, NormalizedLandmark } from "@mediapipe/tasks-vision";
+
+/**
+ * Guided live face scan (ADR-017). MediaPipe Face Landmarker runs in the browser and only tracks the
+ * head; no video leaves the device. When the head reaches each requested pose, one frame is captured
+ * automatically. Only these frames are uploaded; matching happens on the server (OpenCV YuNet/SFace).
+ */
+const MEDIAPIPE_VERSION = "1.4.0";
+const WASM_URL = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MEDIAPIPE_VERSION}/wasm`;
+const MODEL_URL =
+  "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task";
+
+/** Landmarks of the face mesh: nose tip and the two face edges at cheek height. */
+const NOSE = 1;
+const EDGE_A = 234;
+const EDGE_B = 454;
+const FRONT_MAX = 0.05;
+const SIDE_MIN = 0.12;
+const FAR_MIN = 0.24;
+/** Consecutive tracked video frames the pose must hold before capture (~0.3 s at 30 fps). */
+const HOLD_FRAMES = 9;
+const MIN_FACE_WIDTH = 0.22;
+const MAX_EDGE_PX = 1280;
+export const SCAN_FRAMES = 5;
+
+type Step = "front" | "near" | "nearOther" | "far" | "farOther";
+const ORDER: Step[] = ["front", "near", "nearOther", "far", "farOther"];
+
+/** Signed head turn: 0 frontal, sign = side, magnitude grows with the turn (uncalibrated). */
+export function headTurn(points: NormalizedLandmark[]) {
+  const nose = points[NOSE];
+  const a = points[EDGE_A];
+  const b = points[EDGE_B];
+  if (!nose || !a || !b) return null;
+  const width = Math.abs(b.x - a.x);
+  if (width < 1e-3) return null;
+  return { turn: (nose.x - (a.x + b.x) / 2) / width, width };
+}
+
+function instruction(step: Step, firstSide: "stânga" | "dreapta", captured: number | null) {
+  // The sign-to-side mapping is not assumed: the second side is "the other one" relative to the capture.
+  const other = firstSide === "stânga" ? "dreapta" : "stânga";
+  switch (step) {
+    case "front":
+      return "Privește drept în cameră";
+    case "near":
+      return `Întoarce încet capul spre ${firstSide}`;
+    case "nearOther":
+      return `Acum întoarce capul spre ${other}`;
+    case "far":
+      return captured === null ? "Întoarce capul mai mult" : `Întoarce capul mai mult spre ${firstSide}`;
+    case "farOther":
+      return `Și mai mult spre ${other}`;
+  }
+}
+
+function matches(step: Step, turn: number, side: number | null) {
+  const size = Math.abs(turn);
+  const sign = Math.sign(turn);
+  switch (step) {
+    case "front":
+      return size <= FRONT_MAX;
+    case "near":
+      return size >= SIDE_MIN;
+    case "nearOther":
+      return size >= SIDE_MIN && side !== null && sign === -side;
+    case "far":
+      return size >= FAR_MIN && side !== null && sign === side;
+    case "farOther":
+      return size >= FAR_MIN && side !== null && sign === -side;
+  }
+}
+
+async function grab(video: HTMLVideoElement, index: number) {
+  const scale = Math.min(1, MAX_EDGE_PX / Math.max(video.videoWidth, video.videoHeight));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(video.videoWidth * scale);
+  canvas.height = Math.round(video.videoHeight * scale);
+  canvas.getContext("2d")?.drawImage(video, 0, 0, canvas.width, canvas.height);
+  const blob = await new Promise<Blob | null>((resolve) => {
+    canvas.toBlob(resolve, "image/jpeg", 0.92);
+  });
+  if (!blob) throw new Error("Cadrul nu a putut fi capturat.");
+  return new File([blob], `scan-${String(index)}.jpg`, { type: "image/jpeg" });
+}
+
+export function FaceScan({ onDone, onCancel }: { onDone: (frames: File[]) => void; onCancel: () => void }) {
+  const video = useRef<HTMLVideoElement>(null);
+  const [message, setMessage] = useState("Se pornește camera…");
+  const [hint, setHint] = useState<string | null>(null);
+  const [done, setDone] = useState(0);
+  const [failed, setFailed] = useState<string | null>(null);
+  const finish = useRef(onDone);
+  finish.current = onDone;
+
+  useEffect(() => {
+    // An object, so TypeScript does not narrow the flag across awaits.
+    const life = { stopped: false };
+    const isStopped = () => life.stopped;
+    let stream: MediaStream | null = null;
+    let landmarker: FaceLandmarker | null = null;
+    let raf = 0;
+    const firstSide = Math.random() < 0.5 ? "stânga" : "dreapta";
+    const frames: File[] = [];
+    let step = 0;
+    let held = 0;
+    let side: number | null = null;
+    let busy = false;
+
+    const tick = () => {
+      if (life.stopped || !landmarker || !video.current) return;
+      const element = video.current;
+      const current = ORDER[step];
+      if (element.readyState >= 2 && current && !busy) {
+        const faces = landmarker.detectForVideo(element, performance.now()).faceLandmarks;
+        const pose = faces.length === 1 && faces[0] ? headTurn(faces[0]) : null;
+        let ok = false;
+        if (faces.length === 0) setHint("Nu se vede nicio față.");
+        else if (faces.length > 1) setHint("Doar o persoană în cadru, te rog.");
+        else if (!pose) setHint(null);
+        else if (pose.width < MIN_FACE_WIDTH) setHint("Apropie-te puțin de cameră.");
+        else {
+          setHint(null);
+          ok = matches(current, pose.turn, side);
+          if (ok && current === "near") side = Math.sign(pose.turn);
+        }
+        held = ok ? held + 1 : 0;
+        if (held >= HOLD_FRAMES) {
+          held = 0;
+          busy = true;
+          void grab(element, step)
+            .then((file) => {
+              frames.push(file);
+              step += 1;
+              setDone(step);
+              const next = ORDER[step];
+              if (next) setMessage(instruction(next, firstSide, side));
+              else finish.current(frames);
+            })
+            .catch((error: unknown) => {
+              setFailed(error instanceof Error ? error.message : "Captura a eșuat.");
+            })
+            .finally(() => {
+              busy = false;
+            });
+        }
+      }
+      raf = requestAnimationFrame(tick);
+    };
+
+    void (async () => {
+      try {
+        // Undefined outside a secure context (HTTPS or localhost).
+        const devices = navigator.mediaDevices as MediaDevices | undefined;
+        if (!devices) throw new Error("Browserul nu permite accesul la cameră pe această pagină.");
+        stream = await devices.getUserMedia({
+          video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } },
+          audio: false,
+        });
+        if (isStopped() || !video.current) return;
+        video.current.srcObject = stream;
+        await video.current.play();
+        setMessage("Se încarcă detectorul de față…");
+        const vision = await import("@mediapipe/tasks-vision");
+        const fileset = await vision.FilesetResolver.forVisionTasks(WASM_URL);
+        landmarker = await vision.FaceLandmarker.createFromOptions(fileset, {
+          baseOptions: { modelAssetPath: MODEL_URL },
+          runningMode: "VIDEO",
+          numFaces: 2,
+        });
+        if (isStopped()) return;
+        setMessage(instruction("front", firstSide, null));
+        raf = requestAnimationFrame(tick);
+      } catch (error) {
+        setFailed(
+          error instanceof DOMException && error.name === "NotAllowedError"
+            ? "Accesul la cameră a fost refuzat."
+            : error instanceof DOMException && error.name === "NotFoundError"
+              ? "Nu am găsit nicio cameră pe acest dispozitiv."
+              : error instanceof DOMException && error.name === "NotReadableError"
+                ? "Camera este folosită de altă aplicație."
+                : error instanceof Error
+                  ? error.message
+                  : "Camera nu a putut fi pornită.",
+        );
+      }
+    })();
+
+    return () => {
+      life.stopped = true;
+      cancelAnimationFrame(raf);
+      stream?.getTracks().forEach((track) => {
+        track.stop();
+      });
+      landmarker?.close();
+    };
+  }, []);
+
+  return (
+    <section className="panel face-scan" aria-live="polite">
+      <div className="face-scan-view">
+        <video ref={video} className="face-scan-video" playsInline muted />
+        <div className="face-scan-ring" aria-hidden="true" />
+      </div>
+      <p className="face-scan-prompt">{failed ?? message}</p>
+      {hint && !failed && <p className="face-scan-hint">{hint}</p>}
+      <ol
+        className="face-scan-steps"
+        aria-label={`Cadre capturate: ${String(done)} din ${String(SCAN_FRAMES)}`}
+      >
+        {ORDER.map((step, index) => (
+          <li key={step} className={index < done ? "done" : index === done ? "current" : undefined} />
+        ))}
+      </ol>
+      <p className="face-scan-note">
+        Camera rulează doar în browser. Se trimit numai cele {SCAN_FRAMES} cadre capturate, care se șterg după
+        căutare.
+      </p>
+      <button type="button" className="button outline" onClick={onCancel}>
+        {failed ? "Înapoi" : "Renunță"}
+      </button>
+    </section>
+  );
+}

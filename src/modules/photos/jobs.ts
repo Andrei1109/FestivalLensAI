@@ -13,7 +13,7 @@ export const photoProcessJob = inngest.createFunction(
   {
     id: "photo-process",
     retries: RETRIES,
-    concurrency: [{ key: "event.data.photoId", limit: 1 }, { limit: 10 }],
+    concurrency: [{ key: "event.data.photoId", limit: 1 }, { limit: 5 }],
     cancelOn: [{ event: JOB_CANCEL_EVENT, if: "async.data.jobId == event.data.jobId" }],
     triggers: [{ event: "photo.process" }],
     onFailure: async ({ event }) => {

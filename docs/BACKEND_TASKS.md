@@ -218,7 +218,7 @@ Chronological evidence (commands and real results) is recorded in [WORKLOG.md](W
 | PHOTO-02 | Direct and multiple uploads       | DONE   | CORE-05, CORE-06, AUTH-04 | Upload sessions, idempotency keys, signed direct uploads, size limits, expiry, verified finalization, job creation                    |
 | PHOTO-03 | Format and size validation        | DONE   | PHOTO-02                  | Magic bytes, JPEG/PNG/WebP (HEIC only if verified), dimension and decompression-bomb limits                                           |
 | PHOTO-04 | EXIF extraction                   | DONE   | —                         | Optional time and offset, orientation and dimensions. Never extract GPS or device identifiers                                         |
-| PHOTO-05 | Gallery location independence     | DONE   | FEST-04, PHOTO-04         | ADR-016 replaces GPS checks. Tagged and untagged originals follow the same safety checks                                              |
+| PHOTO-05 | Gallery location independence     | DONE   | FEST-04, PHOTO-04         | ADR-018 replaces GPS checks. Tagged and untagged originals follow the same safety checks                                              |
 | PHOTO-06 | Optional capture time             | DONE   | FEST-03, PHOTO-04         | No capture-time gate for gallery uploads. Ambiguous or missing time cannot create an artist association                               |
 | PHOTO-07 | AI content validation integration | DONE   | CORE-09 (Dev 2 provider)  | Consumes `ImageValidationService`. Mock local only. Never auto-approves on failure                                                    |
 | PHOTO-08 | Processing pipeline               | DONE   | PHOTO-03..07, CORE-06     | Durable, idempotent stages, retries, manual review, restarts, no repeated AI calls                                                    |
@@ -231,7 +231,7 @@ Chronological evidence (commands and real results) is recorded in [WORKLOG.md](W
 
 ### Investigație batch 49 fotografii — 2026-12-12
 
-- **Status:** REVIEW — diagnosticul inițial a fost read-only. ADR-016 modifică politica locală. Starea lotului din staging nu a fost modificată.
+- **Status:** REVIEW — diagnosticul inițial a fost read-only. ADR-018 modifică politica locală. Starea lotului din staging nu a fost modificată.
 - Sesiunea `d812b2c5-2583-40b1-a786-1bae8c8b2ba6`: 49 procesate `COMPLETED`, dintre care 34 `REJECTED` (`CONTENT_REJECTED`, AI `RULE_NOT_SATISFIED`) și 15 `PENDING_REVIEW`. Toate 49 au `MISSING_GPS` și `MISSING_TIMESTAMP`; verificările FILE, DUPLICATE și AI_MODERATION au trecut pentru toate.
 - Regula cerută de pipeline este `festival_context`: scena trebuie să sugereze un festival, concert sau eveniment. Șase imagini trec AI_CONTENT, nouă sunt incerte; lipsa metadatelor le menține în review. Eventuala schimbare de politică necesită decizia owner-ului. Dovezi și limite în WORKLOG.
 
@@ -323,8 +323,8 @@ Verification for this update: 74 unit tests, 50 integration tests and 105 pgTAP 
 
 ## Two photo flows — 2026-12-12
 
-- **REVIEW** · [Static audit, code review and execution plan](PHOTO_FLOWS_HANDOFF.md), ADR-016.
-- **REVIEW** · Shared uploads, optional artist time signal, matched downloads, device presence, item validation and UI changes implemented locally. ADR-016 supersedes historical PHOTO-05/06 and ART-04 requirements. No staging rollout or historical approvals.
+- **REVIEW** · [Static audit, code review and execution plan](PHOTO_FLOWS_HANDOFF.md), ADR-018.
+- **REVIEW** · Shared uploads, optional artist time signal, matched downloads, device presence, item validation and UI changes implemented locally. ADR-018 supersedes historical PHOTO-05/06 and ART-04 requirements. No staging rollout or historical approvals.
 - **REVIEW** · Organizer upload shortcut and authorized discovery across contributors exercised locally with synthetic images. Browser coverage and remaining limits are recorded in WORKLOG.
 
 ## Teste private reale — 2026-12-12

@@ -1,14 +1,14 @@
 # Deployment
 
-> Status: local development works. Staging and production are **not configured**. No external service (Vercel, Supabase cloud, Inngest cloud) has been provisioned or verified yet.
+> Status (2026-12-12): staging runs on Vercel project `festivallens-ai` at https://festivallens-ai.vercel.app. Its Vercel target is "Production", but `APP_ENV=staging`, with Supabase project `tsstjohbfvvxzueosdks` (synthetic data only) and the Inngest cloud "Production" environment (free plan, at most 5 concurrent runs per function). Face search is on for testing through the Python function `api/face.py` (ADR-016). Pushes to `main` deploy automatically. A real production environment does not exist yet.
 
 ## Environments
 
-| Env        | API                              | Database                    | Jobs                                 | Notes                                                    |
-| ---------- | -------------------------------- | --------------------------- | ------------------------------------ | -------------------------------------------------------- |
-| local      | `pnpm dev` (Next.js)             | Supabase CLI stack (Docker) | Inngest Dev Server (`pnpm jobs:dev`) | `.env.local` generated from `supabase status`            |
-| staging    | Vercel (preview/staging project) | Separate Supabase project   | Inngest `staging` environment        | Synthetic data only. Biometric flag off                  |
-| production | Vercel (production)              | Separate Supabase project   | Inngest `production` environment     | Manual promotion only. Biometric flag off until approved |
+| Env        | API                              | Database                    | Jobs                                 | Notes                                                        |
+| ---------- | -------------------------------- | --------------------------- | ------------------------------------ | ------------------------------------------------------------ |
+| local      | `pnpm dev` (Next.js)             | Supabase CLI stack (Docker) | Inngest Dev Server (`pnpm jobs:dev`) | `.env.local` generated from `supabase status`                |
+| staging    | Vercel (preview/staging project) | Separate Supabase project   | Inngest `staging` environment        | Synthetic data only. Biometric flag on for testing (ADR-016) |
+| production | Vercel (production)              | Separate Supabase project   | Inngest `production` environment     | Manual promotion only. Biometric flag off until approved     |
 
 ## Local setup
 

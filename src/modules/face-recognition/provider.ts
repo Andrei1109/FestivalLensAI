@@ -16,6 +16,23 @@ export function faceModel() {
   return { provider: env.FACE_PROVIDER, version: env.FACE_MODEL_VERSION ?? "synthetic-v1" };
 }
 
+/** Same YuNet/SFace code as the local script, served by the Vercel Python function api/face.py. */
+async function remoteEmbeddings(image: Buffer, url: string | undefined, secret: string | undefined) {
+  if (!url || !secret) throw errors.dependencyUnavailable("Face service is not configured.");
+  try {
+    const response = await fetch(url, {
+      method: "POST",
+      headers: { "content-type": "image/jpeg", "x-face-secret": secret },
+      body: new Uint8Array(image),
+      signal: AbortSignal.timeout(60_000),
+    });
+    if (!response.ok) throw new Error(`Face service HTTP ${response.status}`);
+    return output.parse(await response.json());
+  } catch {
+    throw errors.dependencyUnavailable("Face processing failed.");
+  }
+}
+
 export async function embeddings(bytes: Uint8Array) {
   const env = getEnv();
   const image = await sharp(bytes, { limitInputPixels: env.IMAGE_MAX_PIXELS })
@@ -31,6 +48,8 @@ export async function embeddings(bytes: Uint8Array) {
     });
     return { count: 1, vectors: [vector] };
   }
+  if (env.FACE_PROVIDER === "remote")
+    return remoteEmbeddings(image, env.FACE_SERVICE_URL, env.FACE_SERVICE_SECRET);
   const { FACE_YUNET_MODEL: detector, FACE_SFACE_MODEL: recognizer } = env;
   if (!detector || !recognizer) throw errors.dependencyUnavailable("Face models are unavailable.");
   return new Promise<z.infer<typeof output>>((resolveOutput, reject) => {

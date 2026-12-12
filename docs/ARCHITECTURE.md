@@ -92,4 +92,4 @@ Inngest functions (ADR-001) for: `photo.process`, `photo.thumbnail.generate`, `p
 | `FEATURE_FACE_SEARCH_ENABLED` | `false` | Must stay false in production until legal/privacy approval is documented |
 | `IMAGE_VALIDATION_PROVIDER`   | `mock`  | `mock` is rejected by env validation in production                       |
 
-Gallery uploads ignore GPS, scene and capture time for approval. Artist matching uses unambiguous performance time only. Challenges check current device presence with PostGIS before issuing upload credentials. See ADR-016.
+Gallery uploads ignore GPS, scene and capture time for approval. Artist matching uses unambiguous performance time only. Challenges check current device presence with PostGIS before issuing upload credentials. See ADR-018.

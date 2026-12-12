@@ -5,6 +5,7 @@ import { Feedback, Masthead, Status } from "./base";
 import { ApiError, mutation, transfer, cursor } from "./http";
 import type { PageData, SignedUpload } from "./http";
 import { useParticipant } from "./festival";
+import { FaceScan } from "./face-scan";
 
 interface Search {
   searchId: string;
@@ -12,6 +13,7 @@ interface Search {
   failureReason: string | null;
   pendingPhotos?: number;
   upload: SignedUpload | null;
+  uploads?: (SignedUpload & { frame: number })[];
 }
 export function Discovery({ id, version }: { id: string; version: string }) {
   const participant = useParticipant(id);
@@ -21,6 +23,8 @@ export function Discovery({ id, version }: { id: string; version: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const attempt = useRef("");
+  const [mode, setMode] = useState<"choose" | "scan" | "file">("choose");
+  const [consent, setConsent] = useState(false);
   const storagePrefix = `festivallens.search.${id}.`;
   const key = `${storagePrefix}${participant.principal ?? "none"}`;
   const base = `/festivals/${id}/face-searches`;
@@ -53,61 +57,132 @@ export function Discovery({ id, version }: { id: string; version: string }) {
       setError(new Error("Căutarea nu mai este disponibilă. Poți începe o căutare nouă."));
     }
   }, [cache, failure, id, job, key, participant.principal]);
+
+  function submit(files: File[]) {
+    setBusy(true);
+    setError(null);
+    attempt.current ||= crypto.randomUUID();
+    void participant
+      .call<Search>(
+        base,
+        mutation(
+          "POST",
+          { consentAccepted: true, consentVersion: version, frames: files.length },
+          attempt.current,
+        ),
+      )
+      .then(async (result) => {
+        const targets = result.uploads?.length ? result.uploads : result.upload ? [result.upload] : [];
+        if (targets.length && targets.length !== files.length)
+          throw new Error("Numărul de cadre nu corespunde.");
+        await Promise.all(
+          targets.map((target, index) => {
+            const file = files[index];
+            return file ? transfer(target, file) : Promise.resolve();
+          }),
+        );
+        await participant.call(`${base}/${result.searchId}/complete`, mutation("POST"));
+        return result;
+      })
+      .then((result) => {
+        setJob(result.searchId);
+        const owner = participant.getPrincipal();
+        if (owner) sessionStorage.setItem(`${storagePrefix}${owner}`, result.searchId);
+      })
+      .catch(setError)
+      .finally(() => {
+        setBusy(false);
+      });
+  }
   return (
     <>
       <Masthead>Găsește poze</Masthead>
       <Feedback error={error ?? check.error ?? results.error} />
-      {!job && (
+      {!job && mode === "scan" && (
+        <FaceScan
+          onDone={(frames) => {
+            setMode("choose");
+            submit(frames);
+          }}
+          onCancel={() => {
+            setMode("choose");
+          }}
+        />
+      )}
+      {!job && mode !== "scan" && (
         <form
           className="form panel"
           onSubmit={(event) => {
             event.preventDefault();
+            if (mode !== "file") return;
             const file = new FormData(event.currentTarget).get("selfie");
             if (!(file instanceof File) || !file.size) return;
-            setBusy(true);
-            setError(null);
-            attempt.current ||= crypto.randomUUID();
-            void participant
-              .call<Search>(
-                base,
-                mutation("POST", { consentAccepted: true, consentVersion: version }, attempt.current),
-              )
-              .then(async (result) => {
-                if (result.upload) await transfer(result.upload, file);
-                await participant.call(`${base}/${result.searchId}/complete`, mutation("POST"));
-                return result;
-              })
-              .then((result) => {
-                setJob(result.searchId);
-                const owner = participant.getPrincipal();
-                if (owner) sessionStorage.setItem(`${storagePrefix}${owner}`, result.searchId);
-              })
-              .catch(setError)
-              .finally(() => {
-                setBusy(false);
-              });
+            submit([file]);
           }}
         >
-          <label className="field">
-            Alege fotografia de referință
-            <input
-              type="file"
-              name="selfie"
-              accept="image/jpeg,image/png,image/webp"
-              required
-              disabled={busy}
-              onChange={() => {
-                attempt.current = "";
-              }}
-            />
-          </label>
           <label className="check">
-            <input type="checkbox" required disabled={busy} /> Accept folosirea fotografiei pentru căutarea în
-            imaginile autorizate ale acestui festival.
+            <input
+              type="checkbox"
+              required
+              checked={consent}
+              disabled={busy}
+              onChange={(event) => {
+                setConsent(event.currentTarget.checked);
+              }}
+            />{" "}
+            Accept folosirea imaginilor feței mele pentru căutarea în fotografiile autorizate ale acestui
+            festival. Imaginile se șterg după căutare.
           </label>
-          <button className="button" disabled={busy || !participant.ready}>
-            Caută în fotografii
-          </button>
+          {mode === "choose" && (
+            <>
+              <button
+                type="button"
+                className="button"
+                disabled={busy || !consent || !participant.ready}
+                onClick={() => {
+                  attempt.current = "";
+                  setMode("scan");
+                }}
+              >
+                Scanează fața cu camera
+              </button>
+              <p className="face-scan-note">
+                Îți vom cere să privești drept și să întorci capul în ambele părți, ca să te găsim și în
+                pozele făcute din lateral.
+              </p>
+              <button
+                type="button"
+                className="button outline"
+                disabled={busy}
+                onClick={() => {
+                  attempt.current = "";
+                  setMode("file");
+                }}
+              >
+                Nu pot folosi camera: încarc o fotografie
+              </button>
+            </>
+          )}
+          {mode === "file" && (
+            <>
+              <label className="field">
+                Alege fotografia de referință
+                <input
+                  type="file"
+                  name="selfie"
+                  accept="image/jpeg,image/png,image/webp"
+                  required
+                  disabled={busy}
+                  onChange={() => {
+                    attempt.current = "";
+                  }}
+                />
+              </label>
+              <button className="button" disabled={busy || !consent || !participant.ready}>
+                Caută în fotografii
+              </button>
+            </>
+          )}
         </form>
       )}
       {job && (

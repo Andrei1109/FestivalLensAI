@@ -195,10 +195,11 @@ test("guest upload, moderation and artist favorites use the real stack", async (
       );
       await viewer.goto(`/f/${slug}/find-photos`);
       await expect(viewer.getByText(/Căutarea nu mai este disponibilă/)).toBeVisible({ timeout: 15000 });
+      await viewer.getByRole("button", { name: "Nu pot folosi camera: încarc o fotografie" }).click();
       await viewer
         .getByLabel("Alege fotografia de referință")
         .setInputFiles({ name: "synthetic.jpg", mimeType: "image/jpeg", buffer: await image.body() });
-      await viewer.getByLabel(/Accept folosirea fotografiei/).check();
+      await viewer.getByLabel(/Accept folosirea imaginilor feței/).check();
       await viewer.getByRole("button", { name: "Caută în fotografii" }).click();
       await expect(viewer.getByRole("button", { name: "Descarcă fotografia" })).toBeVisible({
         timeout: 18000,
