@@ -1,6 +1,8 @@
 import { expect, test } from "@playwright/test";
 import type { APIRequestContext, Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
+import { createClient } from "@supabase/supabase-js";
+import type { Database } from "../../src/shared/database/database.types";
 import { syntheticJpeg } from "../fixtures/exif-builder";
 import { SEED, SEED_PASSWORD } from "../fixtures/seed-ids";
 
@@ -187,6 +189,25 @@ test("guest upload, moderation and artist favorites use the real stack", async (
       },
     });
     expect(grant.ok()).toBe(true);
+    // Searches are snapshots. Wait for the worker rather than racing the face index.
+    const dbUrl = process.env.SUPABASE_URL;
+    const dbKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    if (!dbUrl || !dbKey) throw new Error("Missing local test database configuration");
+    const db = createClient<Database>(dbUrl, dbKey);
+    await expect
+      .poll(
+        async () => {
+          const { data, error } = await db
+            .from("photos")
+            .select("face_index_status")
+            .eq("id", photoId)
+            .single();
+          if (error) throw error;
+          return data.face_index_status;
+        },
+        { timeout: 35000 },
+      )
+      .toBe("INDEXED");
     const display = await request.post(`/api/v1/festivals/${id}/photos/${photoId}/download`, { headers });
     const image = await request.get(((await display.json()) as { url: string }).url);
     expect(image.ok()).toBe(true);

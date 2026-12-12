@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { distinctFaces, centeredFace } from "./face-scan-geometry";
 import type { FaceLandmarker, NormalizedLandmark } from "@mediapipe/tasks-vision";
 
 /**
@@ -17,8 +18,8 @@ const EDGE_B = 454;
 const FRONT_MAX = 0.05;
 const SIDE_MIN = 0.12;
 const FAR_MIN = 0.24;
-/** Consecutive tracked video frames the pose must hold before capture (~0.3 s at 30 fps). */
-const HOLD_FRAMES = 9;
+/** Milliseconds to hold a pose, independent of the laptop frame rate. */
+const HOLD_MS = 400;
 const MIN_FACE_WIDTH = 0.22;
 const MAX_EDGE_PX = 1280;
 export const SCAN_FRAMES = 5;
@@ -89,6 +90,8 @@ export function FaceScan({ onDone, onCancel }: { onDone: (frames: File[]) => voi
   const [message, setMessage] = useState("Se pornește camera…");
   const [hint, setHint] = useState<string | null>(null);
   const [done, setDone] = useState(0);
+  const [cameraRatio, setCameraRatio] = useState(4 / 3);
+  const [tracked, setTracked] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const finish = useRef(onDone);
   finish.current = onDone;
@@ -103,7 +106,10 @@ export function FaceScan({ onDone, onCancel }: { onDone: (frames: File[]) => voi
     const firstSide = Math.random() < 0.5 ? "stânga" : "dreapta";
     const frames: File[] = [];
     let step = 0;
-    let held = 0;
+    let heldSince: number | null = null;
+    let lastVideoTime = -1;
+    let lastDetection = 0;
+    let multipleSince: number | null = null;
     let side: number | null = null;
     let busy = false;
 
@@ -128,28 +134,46 @@ export function FaceScan({ onDone, onCancel }: { onDone: (frames: File[]) => voi
       if (life.stopped || !landmarker || !video.current) return;
       const element = video.current;
       const current = ORDER[step];
-      if (element.readyState >= 2 && current && !busy) {
+      const now = performance.now();
+      if (
+        element.readyState >= 2 &&
+        current &&
+        !busy &&
+        element.currentTime !== lastVideoTime &&
+        now - lastDetection >= 66
+      ) {
+        lastVideoTime = element.currentTime;
+        lastDetection = now;
         let faces: NormalizedLandmark[][];
         try {
-          faces = landmarker.detectForVideo(element, performance.now()).faceLandmarks;
+          faces = distinctFaces(landmarker.detectForVideo(element, now).faceLandmarks);
         } catch {
           fail("Detectorul nu poate procesa camera. Încarcă un selfie din telefon.");
           return;
         }
+        setTracked(faces.length === 1 && Boolean(faces[0] && centeredFace(faces[0])));
         const pose = faces.length === 1 && faces[0] ? headTurn(faces[0]) : null;
         let ok = false;
+        if (faces.length > 1) multipleSince ??= now;
+        else multipleSince = null;
         if (faces.length === 0) setHint("Nu se vede nicio față.");
-        else if (faces.length > 1) setHint("Doar o persoană în cadru, te rog.");
+        else if (faces.length > 1)
+          setHint(
+            multipleSince !== null && now - multipleSince > 600
+              ? "Doar o persoană în cadru, te rog."
+              : "Stabilizează poziția în fața camerei.",
+          );
         else if (!pose) setHint(null);
+        else if (faces[0] && !centeredFace(faces[0])) setHint("Așază fața în centrul conturului.");
         else if (pose.width < MIN_FACE_WIDTH) setHint("Apropie-te puțin de cameră.");
         else {
           setHint(null);
           ok = matches(current, pose.turn, side);
           if (ok && current === "near") side = Math.sign(pose.turn);
         }
-        held = ok ? held + 1 : 0;
-        if (held >= HOLD_FRAMES) {
-          held = 0;
+        heldSince = ok ? (heldSince ?? now) : null;
+        if (heldSince !== null && now - heldSince >= HOLD_MS) {
+          heldSince = null;
           busy = true;
           void grab(element, step)
             .then((file) => {
@@ -178,7 +202,12 @@ export function FaceScan({ onDone, onCancel }: { onDone: (frames: File[]) => voi
         const devices = navigator.mediaDevices as MediaDevices | undefined;
         if (!devices) throw new Error("Browserul nu permite accesul la cameră pe această pagină.");
         stream = await devices.getUserMedia({
-          video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } },
+          video: {
+            facingMode: "user",
+            width: { ideal: 640 },
+            height: { ideal: 480 },
+            frameRate: { ideal: 15, max: 24 },
+          },
           audio: false,
         });
         if (isStopped() || !video.current) {
@@ -203,6 +232,9 @@ export function FaceScan({ onDone, onCancel }: { onDone: (frames: File[]) => voi
           baseOptions: { modelAssetBuffer },
           runningMode: "VIDEO",
           numFaces: 2,
+          minFaceDetectionConfidence: 0.7,
+          minFacePresenceConfidence: 0.7,
+          minTrackingConfidence: 0.65,
         });
         if (isStopped()) {
           release();
@@ -238,9 +270,18 @@ export function FaceScan({ onDone, onCancel }: { onDone: (frames: File[]) => voi
 
   return (
     <section className="panel face-scan" aria-live="polite">
-      <div className="face-scan-view">
-        <video ref={video} className="face-scan-video" playsInline muted />
-        <div className="face-scan-ring" aria-hidden="true" />
+      <div className="face-scan-view" style={{ aspectRatio: cameraRatio }}>
+        <video
+          ref={video}
+          className="face-scan-video"
+          playsInline
+          muted
+          onLoadedMetadata={(event) => {
+            const el = event.currentTarget;
+            if (el.videoHeight) setCameraRatio(el.videoWidth / el.videoHeight);
+          }}
+        />
+        <div className={`face-scan-ring${tracked ? " tracked" : ""}`} aria-hidden="true" />
       </div>
       <p className="face-scan-prompt">{failed ?? message}</p>
       {hint && !failed && <p className="face-scan-hint">{hint}</p>}

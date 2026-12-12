@@ -339,3 +339,5 @@ Verification for this update: 74 unit tests, 50 integration tests and 105 pgTAP 
 - **REVIEW** · Buton Încarcă un selfie vizibil pe homepage și pagina festivalului. Homepage navighează după selectarea festivalului, fără login. Mesaj de indisponibilitate când funcția este oprită.
 
 - **REVIEW** · Fix scanner startup cu runtime/model pe același origin, timeout și revenire la upload manual. Compatibilitate pentru preview pe DB fără coloana de grant download. Migrarea shared pentru download rămâne necesară.
+
+- **REVIEW** · Album QR găzduit: 40 fotografii reale din folderul general încărcate, moderate, aprobate și activate pentru public matching, conform cererii owner-ului. Indexarea și verificarea finală a potrivirilor sunt urmărite în WORKLOG. Scanner laptop: raport video corect, procesare limitată pe cadre noi, centrare și filtrare a detecțiilor suprapuse. 77 unitare, 2 integrări și 8 E2E trecute; test privat cu selfie real 1/1. Calibrarea și validarea pe hardware fizic rămân deschise.

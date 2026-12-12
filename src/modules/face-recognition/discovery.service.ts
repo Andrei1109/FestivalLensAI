@@ -20,14 +20,16 @@ export async function setDiscovery(
   input: z.infer<typeof discoveryInput>,
   correlationId: string,
 ) {
-  const { error } = await serviceDb().rpc("set_photo_discovery", {
+  const args = {
     p_festival: festivalId,
     p_photo: photoId,
     p_actor: actor,
-    p_download: input.allowDownload,
     p_eligible: input.eligible,
     p_audience: [...new Set([...input.audience, ...(input.publicMatching ? ["festival"] : [])])],
-  });
+  };
+  let { error } = await serviceDb().rpc("set_photo_discovery", { ...args, p_download: input.allowDownload });
+  // The older private-pilot RPC has no download parameter. Preserve its preview-only access.
+  if (error?.code === "PGRST202") ({ error } = await serviceDb().rpc("set_photo_discovery", args));
   if (error?.code === "P0002") throw errors.notFound("Photo");
   if (error?.code === "22023") throw errors.conflict("Photo must be approved and completely processed.");
   if (error) throw errors.dependencyUnavailable("Could not set discovery policy.", error);
